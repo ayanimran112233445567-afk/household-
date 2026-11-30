@@ -82,7 +82,7 @@ export function CategoryPieChart({
               ))}
             </Pie>
             <Tooltip
-              formatter={(value: number) => formatCurrency(value, currency)}
+              formatter={(value) => formatCurrency(Number(value ?? 0), currency)}
               contentStyle={ct.tooltipStyle}
               itemStyle={ct.tooltipItemStyle}
             />
@@ -159,12 +159,13 @@ export function WeeklyBarChart({
           />
           <Tooltip
             cursor={{ fill: ct.cursorFill }}
-            formatter={(value: number) => [formatCurrency(value, currency), 'Spent']}
-            labelFormatter={(_, payload) =>
-              payload?.[0]?.payload
-                ? `${payload[0].payload.label} (${payload[0].payload.date})`
-                : ''
-            }
+            formatter={(value) => [formatCurrency(Number(value ?? 0), currency), 'Spent']}
+            labelFormatter={(_, payload) => {
+              const first = (
+                payload?.[0] as { payload?: { label?: string; date?: string } } | undefined
+              )?.payload;
+              return first ? `${first.label ?? ''} (${first.date ?? ''})` : '';
+            }}
             contentStyle={ct.tooltipStyle}
             itemStyle={ct.tooltipItemStyle}
           />
@@ -207,7 +208,7 @@ export function YearlyBarChart({
           />
           <Tooltip
             cursor={{ fill: ct.cursorFill }}
-            formatter={(value: number) => [formatCurrency(value, currency), 'Monthly Spend']}
+            formatter={(value) => [formatCurrency(Number(value ?? 0), currency), 'Monthly Spend']}
             contentStyle={ct.tooltipStyle}
             itemStyle={ct.tooltipItemStyle}
           />
