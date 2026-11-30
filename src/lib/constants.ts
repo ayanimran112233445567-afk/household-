@@ -205,3 +205,91 @@ export const MONTH_NAMES = [
   'Nov',
   'Dec',
 ];
+
+export type DateRangePresetKey =
+  | '0D'
+  | '7D'
+  | 'MTD'
+  | '30D'
+  | 'QTD'
+  | '90D'
+  | '6M'
+  | 'YTD'
+  | '1Y'
+  | 'ALL'
+  | 'CUSTOM';
+
+export const DATE_RANGE_PRESETS: {
+  key: Exclude<DateRangePresetKey, 'CUSTOM'>;
+  label: string;
+  fullName: string;
+  explanation: string;
+}[] = [
+  { key: '0D', label: '0D (Today)', fullName: 'Today (0 Days)', explanation: 'Expenses logged today only' },
+  { key: '7D', label: '7D', fullName: 'Last 7 Days', explanation: 'Rolling past 7 days including today' },
+  { key: 'MTD', label: 'MTD', fullName: 'Month-to-Date', explanation: 'From 1st of this month up to today' },
+  { key: '30D', label: '30D', fullName: 'Last 30 Days', explanation: 'Rolling past 30 days up to today' },
+  { key: 'QTD', label: 'QTD', fullName: 'Quarter-to-Date', explanation: 'From start of current quarter up to today' },
+  { key: '90D', label: '90D', fullName: 'Last 90 Days', explanation: 'Rolling past 90 days (3 months) up to today' },
+  { key: '6M', label: '6M', fullName: 'Last 6 Months', explanation: 'Past 6 months of household spending' },
+  { key: 'YTD', label: 'YTD', fullName: 'Year-to-Date', explanation: 'From Jan 1 of this year up to today' },
+  { key: '1Y', label: '1Y', fullName: 'Last 1 Year', explanation: 'Rolling full 12 months (365 days) up to today' },
+  { key: 'ALL', label: 'ALL', fullName: 'All Time', explanation: 'Entire household archive across all dates' },
+];
+
+export function computeDateRangeFromPreset(
+  preset: Exclude<DateRangePresetKey, 'CUSTOM'>,
+  referenceToday?: string
+): { start: string; end: string } {
+  const today = referenceToday || getTodayISO();
+  const base = new Date(`${today}T12:00:00`);
+  const y = base.getFullYear();
+  const m = base.getMonth(); // 0..11
+
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+      d.getDate()
+    ).padStart(2, '0')}`;
+
+  switch (preset) {
+    case '0D':
+      return { start: today, end: today };
+    case '7D': {
+      const s = new Date(base);
+      s.setDate(s.getDate() - 6);
+      return { start: fmt(s), end: today };
+    }
+    case 'MTD':
+      return { start: `${y}-${String(m + 1).padStart(2, '0')}-01`, end: today };
+    case '30D': {
+      const s = new Date(base);
+      s.setDate(s.getDate() - 29);
+      return { start: fmt(s), end: today };
+    }
+    case 'QTD': {
+      const qStartMonth = Math.floor(m / 3) * 3 + 1; // 1, 4, 7, 10
+      return { start: `${y}-${String(qStartMonth).padStart(2, '0')}-01`, end: today };
+    }
+    case '90D': {
+      const s = new Date(base);
+      s.setDate(s.getDate() - 89);
+      return { start: fmt(s), end: today };
+    }
+    case '6M': {
+      const s = new Date(base);
+      s.setMonth(s.getMonth() - 6);
+      s.setDate(s.getDate() + 1);
+      return { start: fmt(s), end: today };
+    }
+    case 'YTD':
+      return { start: `${y}-01-01`, end: today };
+    case '1Y': {
+      const s = new Date(base);
+      s.setFullYear(s.getFullYear() - 1);
+      s.setDate(s.getDate() + 1);
+      return { start: fmt(s), end: today };
+    }
+    case 'ALL':
+      return { start: '', end: '' };
+  }
+}

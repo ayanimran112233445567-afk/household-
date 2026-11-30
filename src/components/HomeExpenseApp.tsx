@@ -12,7 +12,11 @@ import {
   RefreshCw,
   CheckCircle2,
 } from 'lucide-react';
-import { getTodayISO } from '@/lib/constants';
+import {
+  computeDateRangeFromPreset,
+  getTodayISO,
+  type DateRangePresetKey,
+} from '@/lib/constants';
 import type {
   AnalyticsSummary,
   AuthSessionPayload,
@@ -64,6 +68,28 @@ export default function HomeExpenseApp({
   const [selectedWeekDate, setSelectedWeekDate] = useState(today);
   const [selectedMonth, setSelectedMonth] = useState(today.slice(0, 7));
   const [selectedYear, setSelectedYear] = useState(Number(today.slice(0, 4)));
+
+  // Global financial date range preset (0D, 7D, MTD, 30D, QTD, 90D, 6M, YTD, 1Y, ALL, CUSTOM)
+  const initialMtd = computeDateRangeFromPreset('MTD', today);
+  const [rangePreset, setRangePreset] = useState<DateRangePresetKey>('MTD');
+  const [rangeStart, setRangeStart] = useState(initialMtd.start);
+  const [rangeEnd, setRangeEnd] = useState(initialMtd.end);
+
+  function handleSelectRangePreset(preset: Exclude<DateRangePresetKey, 'CUSTOM'>) {
+    const bounds = computeDateRangeFromPreset(preset, today);
+    setRangePreset(preset);
+    setRangeStart(bounds.start);
+    setRangeEnd(bounds.end);
+    if (preset === '0D') {
+      handleSyncDate(today);
+    }
+  }
+
+  function handleSelectCustomRange(start: string, end: string) {
+    setRangePreset('CUSTOM');
+    setRangeStart(start);
+    setRangeEnd(end);
+  }
 
   function handleSyncDate(nextDate: string) {
     if (!nextDate) return;
@@ -169,6 +195,9 @@ export default function HomeExpenseApp({
         params.set('selectedWeekDate', selectedWeekDate);
         params.set('selectedMonth', selectedMonth);
         params.set('selectedYear', String(selectedYear));
+        params.set('rangePreset', rangePreset);
+        if (rangeStart) params.set('rangeStart', rangeStart);
+        if (rangeEnd) params.set('rangeEnd', rangeEnd);
 
         const res = await fetch(`/api/expenses?${params.toString()}`, {
           cache: 'no-store',
@@ -198,7 +227,17 @@ export default function HomeExpenseApp({
         if (!silent) setSyncing(false);
       }
     },
-    [family?.family_id, filters, selectedDate, selectedWeekDate, selectedMonth, selectedYear]
+    [
+      family?.family_id,
+      filters,
+      selectedDate,
+      selectedWeekDate,
+      selectedMonth,
+      selectedYear,
+      rangePreset,
+      rangeStart,
+      rangeEnd,
+    ]
   );
 
   useEffect(() => {
@@ -492,6 +531,11 @@ export default function HomeExpenseApp({
                   selectedWeekDate={selectedWeekDate}
                   selectedMonth={selectedMonth}
                   selectedYear={selectedYear}
+                  rangePreset={rangePreset}
+                  rangeStart={rangeStart}
+                  rangeEnd={rangeEnd}
+                  onSelectRangePreset={handleSelectRangePreset}
+                  onSelectCustomRange={handleSelectCustomRange}
                   onChangeDate={handleSyncDate}
                   onChangeWeekDate={handleSyncWeekDate}
                   onChangeMonth={handleSyncMonth}

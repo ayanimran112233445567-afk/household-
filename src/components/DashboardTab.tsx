@@ -25,12 +25,16 @@ import {
   CreditCard,
   Receipt,
   CalendarRange,
+  Download,
+  Filter,
 } from 'lucide-react';
 import {
   CATEGORY_META,
+  DATE_RANGE_PRESETS,
   formatCurrency,
   formatDisplayDate,
   getTodayISO,
+  type DateRangePresetKey,
 } from '@/lib/constants';
 import type {
   AnalyticsSummary,
@@ -43,6 +47,7 @@ import {
   CategoryPieChart,
   MemberBreakdownList,
   MonthlyCumulativeChart,
+  RangeTimelineChart,
   SpendingTrendAreaChart,
   WeeklyBarChart,
   YearlyBarChart,
@@ -56,6 +61,11 @@ interface DashboardTabProps {
   selectedWeekDate: string;
   selectedMonth: string;
   selectedYear: number;
+  rangePreset: DateRangePresetKey;
+  rangeStart: string;
+  rangeEnd: string;
+  onSelectRangePreset: (preset: Exclude<DateRangePresetKey, 'CUSTOM'>) => void;
+  onSelectCustomRange: (start: string, end: string) => void;
   onChangeDate: (d: string) => void;
   onChangeWeekDate: (d: string) => void;
   onChangeMonth: (m: string) => void;
@@ -66,7 +76,7 @@ interface DashboardTabProps {
   onFilterByMember: (userId: string) => void;
 }
 
-type PeriodTab = 'daily' | 'weekly' | 'monthly' | 'yearly';
+type PeriodTab = 'range' | 'daily' | 'weekly' | 'monthly' | 'yearly';
 
 function shiftDate(dateStr: string, deltaDays: number): string {
   const d = new Date(`${dateStr}T12:00:00`);
@@ -133,6 +143,11 @@ export default function DashboardTab({
   selectedWeekDate,
   selectedMonth,
   selectedYear,
+  rangePreset,
+  rangeStart,
+  rangeEnd,
+  onSelectRangePreset,
+  onSelectCustomRange,
   onChangeDate,
   onChangeWeekDate,
   onChangeMonth,
@@ -142,12 +157,38 @@ export default function DashboardTab({
   onDeleteExpense,
   onFilterByMember,
 }: DashboardTabProps) {
-  const [period, setPeriod] = useState<PeriodTab>('daily');
+  const [period, setPeriod] = useState<PeriodTab>('range');
   const [showGuide, setShowGuide] = useState(false);
+  const [showAllRangeItems, setShowAllRangeItems] = useState(false);
 
   const currency = family.currency;
   const today = getTodayISO();
-  const { daily, weekly, monthly, yearly, allTime, recent30DaysTrend, insights } = summary;
+  const { range, daily, weekly, monthly, yearly, allTime, recent30DaysTrend, insights } =
+    summary;
+
+  function handlePresetClick(preset: Exclude<DateRangePresetKey, 'CUSTOM'>) {
+    onSelectRangePreset(preset);
+    setShowAllRangeItems(false);
+    setPeriod('range');
+  }
+
+  function handleCustomStartChange(nextStart: string) {
+    onSelectCustomRange(nextStart, rangeEnd);
+    setPeriod('range');
+  }
+
+  function handleCustomEndChange(nextEnd: string) {
+    onSelectCustomRange(rangeStart, nextEnd);
+    setPeriod('range');
+  }
+
+  const activePresetInfo = DATE_RANGE_PRESETS.find((p) => p.key === rangePreset);
+  const rangeExportCsv = `/api/export?scope=custom&format=csv&startDate=${encodeURIComponent(
+    range.start
+  )}&endDate=${encodeURIComponent(range.end)}`;
+  const rangeExportXls = `/api/export?scope=custom&format=xls&startDate=${encodeURIComponent(
+    range.start
+  )}&endDate=${encodeURIComponent(range.end)}`;
 
   function canEdit(exp: ExpenseWithUser) {
     return (
@@ -174,7 +215,24 @@ export default function DashboardTab({
 
   // Dynamic Hero headline & metrics synchronized to active period!
   const heroHeading =
-    period === 'daily'
+    period === 'range'
+      ? {
+          badge: `${rangePreset === 'CUSTOM' ? 'Custom Range' : rangePreset} • ${formatDisplayDate(
+            range.start
+          )} → ${formatDisplayDate(range.end)}`,
+          primaryValue: formatCurrency(range.total, currency),
+          secondaryText: `${range.label} (${range.daySpan} ${
+            range.daySpan === 1 ? 'day' : 'days'
+          }) • ${range.count} ${range.count === 1 ? 'transaction' : 'transactions'}`,
+          subtitle: activePresetInfo
+            ? `${activePresetInfo.fullName}: ${activePresetInfo.explanation}. Every chart, category share, member total, payment mix, and transaction row below reflects this exact timeframe.`
+            : `Custom range from ${formatDisplayDate(range.start)} to ${formatDisplayDate(
+                range.end
+              )}. Every summary and chart below updates live to this exact window.`,
+          ctaLabel: rangePreset === '0D' ? 'Add Today' : 'Log Expense',
+          ctaDate: rangePreset === '0D' ? today : undefined,
+        }
+      : period === 'daily'
       ? {
           badge: `Daily Focus • ${formatDisplayDate(daily.date)}`,
           primaryValue: formatCurrency(daily.total, currency),
@@ -226,6 +284,71 @@ export default function DashboardTab({
 
   return (
     <div className="space-y-6">
+      {/* 0. GLOBAL FINANCIAL DATE FILTER BAR (0D, 7D, MTD, 30D, QTD, 90D, 6M, YTD, 1Y, ALL, CUSTOM) */}
+      <div className="luxury-card p-4 sm:p-5 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-xl bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 flex items-center justify-center">
+              <Filter className="w-3.5 h-3.5" />
+            </div>
+            <div>
+              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-white">
+                Financial Date Filter
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Active: <strong className="text-teal-700 dark:text-teal-400">{range.label}</strong> (
+                {formatDisplayDate(range.start)} → {formatDisplayDate(range.end)} • {range.daySpan}{' '}
+                {range.daySpan === 1 ? 'day' : 'days'})
+              </p>
+            </div>
+          </div>
+
+          {/* Custom From -> To Date Inputs */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5">
+              <span className="text-[10px] font-bold uppercase text-slate-400">From</span>
+              <input
+                type="date"
+                value={rangeStart}
+                onChange={(e) => handleCustomStartChange(e.target.value)}
+                className="text-xs font-bold text-slate-800 dark:text-slate-100 bg-transparent outline-none"
+              />
+            </div>
+            <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl px-2.5 py-1.5">
+              <span className="text-[10px] font-bold uppercase text-slate-400">To</span>
+              <input
+                type="date"
+                value={rangeEnd}
+                onChange={(e) => handleCustomEndChange(e.target.value)}
+                className="text-xs font-bold text-slate-800 dark:text-slate-100 bg-transparent outline-none"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* One-Click Financial Preset Pills */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {DATE_RANGE_PRESETS.map((p) => {
+            const active = period === 'range' && rangePreset === p.key;
+            return (
+              <button
+                key={p.key}
+                type="button"
+                title={`${p.fullName} — ${p.explanation}`}
+                onClick={() => handlePresetClick(p.key)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all ${
+                  active
+                    ? 'bg-gradient-to-r from-teal-700 to-teal-600 text-white shadow-md shadow-teal-700/25 ring-1 ring-gold-400/70'
+                    : 'bg-slate-100 dark:bg-slate-800/90 hover:bg-teal-50 dark:hover:bg-teal-950/70 text-slate-700 dark:text-slate-300 hover:text-teal-800 dark:hover:text-teal-300 border border-transparent hover:border-teal-300/60 dark:hover:border-teal-700/60'
+                }`}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* 1. DYNAMIC SYNCHRONIZED LUXURY HERO COMMAND CARD */}
       <div className="luxury-hero text-white rounded-3xl p-6 sm:p-8 shadow-xl shadow-slate-900/20 border border-teal-800/40 relative overflow-hidden">
         <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-gold-400/10 blur-3xl pointer-events-none" />
@@ -311,6 +434,84 @@ export default function DashboardTab({
           </div>
 
           {/* Dynamic 4-Metric Bar synchronized to the active view! */}
+          {period === 'range' && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-white/10">
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  vs Previous {range.daySpan}d Period
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 flex items-center gap-1">
+                  {rangePreset === 'ALL' ? (
+                    <span className="text-slate-200">Full History</span>
+                  ) : (
+                    <>
+                      {range.changePct <= 0 ? (
+                        <TrendingDown className="w-4 h-4 text-emerald-400" />
+                      ) : (
+                        <TrendingUp className="w-4 h-4 text-amber-400" />
+                      )}
+                      <span
+                        className={
+                          range.changePct <= 0 ? 'text-emerald-300' : 'text-amber-300'
+                        }
+                      >
+                        {range.changePct > 0 ? '+' : ''}
+                        {range.changePct.toFixed(1)}%
+                      </span>
+                    </>
+                  )}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  {rangePreset === 'ALL'
+                    ? `${range.daySpan} days tracked`
+                    : `Prev window: ${formatCurrency(range.previousPeriodTotal, currency)}`}
+                </div>
+              </div>
+
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  Daily Average ({rangePreset})
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 text-gold-300">
+                  {formatCurrency(range.dailyAverage, currency)}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  Avg per entry: {formatCurrency(range.averageTransaction, currency)}
+                </div>
+              </div>
+
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  Largest Expense ({rangePreset})
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 text-white truncate">
+                  {range.highestItem
+                    ? formatCurrency(range.highestItem.amount, currency)
+                    : formatCurrency(0, currency)}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                  {range.highestItem
+                    ? `${range.highestItem.item_name} (${range.highestItem.expense_date})`
+                    : 'No items in range'}
+                </div>
+              </div>
+
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  Top Category ({rangePreset})
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 text-white truncate">
+                  {range.byCategory[0]?.category || '—'}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  {range.byCategory[0]
+                    ? `${formatCurrency(range.byCategory[0].total, currency)} (${range.byCategory[0].percentage.toFixed(0)}%)`
+                    : 'No spending yet'}
+                </div>
+              </div>
+            </div>
+          )}
+
           {period === 'daily' && (
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-white/10">
               <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
@@ -664,9 +865,10 @@ export default function DashboardTab({
 
       {/* 3. SYNCHRONIZED PERIOD BAR + TIME STEPPERS */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex p-1 bg-white dark:bg-[#0e1525] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm">
+        <div className="inline-flex flex-wrap p-1 bg-white dark:bg-[#0e1525] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm">
           {(
             [
+              { id: 'range', label: `Filter View (${rangePreset})` },
               { id: 'daily', label: 'Day-by-Day' },
               { id: 'weekly', label: 'Weekly (Mon–Sun)' },
               { id: 'monthly', label: 'Monthly' },
@@ -820,6 +1022,208 @@ export default function DashboardTab({
           )}
         </div>
       </div>
+
+      {/* ================================================================= */}
+      {/* 4.0 FINANCIAL RANGE FILTER VIEW (0D/7D/MTD/30D/QTD/90D/6M/YTD/1Y) */}
+      {/* ================================================================= */}
+      {period === 'range' && (
+        <div className="space-y-5">
+          {/* Range Timeline Trend Chart */}
+          <div className="luxury-card p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                  {range.label} Spending Timeline ({range.bucketMode === 'day' ? 'Daily' : 'Monthly'} View)
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {formatDisplayDate(range.start)} → {formatDisplayDate(range.end)} • Total:{' '}
+                  <strong className="text-teal-700 dark:text-teal-400 tabular-nums">
+                    {formatCurrency(range.total, currency)}
+                  </strong>{' '}
+                  across {range.count} entries
+                  {range.bucketMode === 'day' ? ' — click any date point to inspect that day' : ''}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={rangeExportCsv}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Export CSV
+                </a>
+                <a
+                  href={rangeExportXls}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Excel
+                </a>
+              </div>
+            </div>
+            <RangeTimelineChart
+              data={range.timeline}
+              bucketMode={range.bucketMode}
+              currency={currency}
+              onSelectDate={(d) => jumpToDay(d)}
+            />
+          </div>
+
+          {/* Range Category Donut + Member & Payment Breakdown */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div className="lg:col-span-2 luxury-card p-5 sm:p-6">
+              <h3 className="text-base font-extrabold text-slate-900 dark:text-white mb-1">
+                Category Breakdown ({range.label})
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+                Exact rupee share for {formatDisplayDate(range.start)} –{' '}
+                {formatDisplayDate(range.end)}
+              </p>
+              <CategoryPieChart
+                data={range.byCategory}
+                currency={currency}
+                totalLabel={rangePreset}
+                totalAmount={range.total}
+              />
+            </div>
+
+            <div className="luxury-card p-5 sm:p-6 space-y-6">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900 dark:text-white mb-1">
+                  Who Spent How Much? ({rangePreset})
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+                  Household contributions in this exact date window
+                </p>
+                <MemberBreakdownList
+                  members={range.byMember}
+                  currency={currency}
+                  onSelectMember={onFilterByMember}
+                />
+              </div>
+
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+                <PaymentMixBlock
+                  items={range.byPaymentMethod}
+                  currency={currency}
+                  title={`Payment Channels (${rangePreset})`}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Range Itemized Transactions Table */}
+          <div className="luxury-card overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                  Transactions in {range.label} ({range.count} entries)
+                </h4>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Showing {showAllRangeItems ? range.items.length : Math.min(15, range.items.length)}{' '}
+                  of {range.items.length} records • Total:{' '}
+                  <strong className="text-teal-700 dark:text-teal-400 tabular-nums">
+                    {formatCurrency(range.total, currency)}
+                  </strong>
+                </p>
+              </div>
+              {range.items.length > 15 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllRangeItems((v) => !v)}
+                  className="px-3 py-1.5 rounded-xl bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300 text-xs font-bold hover:bg-teal-100 dark:hover:bg-teal-900/60 transition"
+                >
+                  {showAllRangeItems ? 'Show Top 15' : `Show All ${range.items.length} Entries`}
+                </button>
+              )}
+            </div>
+
+            {range.items.length === 0 ? (
+              <div className="py-12 text-center text-xs text-slate-400">
+                No transactions found between {formatDisplayDate(range.start)} and{' '}
+                {formatDisplayDate(range.end)}.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {(showAllRangeItems ? range.items : range.items.slice(0, 15)).map((exp) => {
+                  const meta = CATEGORY_META[exp.category] || CATEGORY_META.Other;
+                  return (
+                    <div
+                      key={exp.expense_id}
+                      className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div
+                          className="w-9 h-9 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0"
+                          style={{ backgroundColor: exp.paid_by_color }}
+                        >
+                          {exp.paid_by_name.slice(0, 1).toUpperCase()}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                              {exp.item_name}
+                            </span>
+                            {exp.is_recurring === 1 && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300">
+                                <Repeat className="w-2.5 h-2.5" />
+                                Monthly
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
+                            <button
+                              type="button"
+                              onClick={() => jumpToDay(exp.expense_date)}
+                              className="font-semibold text-teal-700 dark:text-teal-400 hover:underline tabular-nums"
+                            >
+                              {formatDisplayDate(exp.expense_date)}
+                            </button>
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${meta.bg} ${meta.text}`}
+                            >
+                              {exp.category}
+                            </span>
+                            <span>{exp.paid_by_name}</span>
+                            <span>•</span>
+                            <span>{exp.payment_method}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
+                          {formatCurrency(exp.amount, currency)}
+                        </span>
+                        {canEdit(exp) && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => onEditExpense(exp)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-teal-700 dark:hover:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950"
+                              title="Edit"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteExpense(exp)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950"
+                              title="Delete"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ================================================================= */}
       {/* 4A. FULL DETAILED DAY-BY-DAY VIEW (EVERYTHING UPDATES IN SYNC!)   */}

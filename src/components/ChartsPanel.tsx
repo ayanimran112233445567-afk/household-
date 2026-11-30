@@ -42,6 +42,132 @@ function useChartTheme() {
   };
 }
 
+export function RangeTimelineChart({
+  data,
+  bucketMode,
+  currency,
+  onSelectDate,
+}: {
+  data: { key: string; label: string; date: string; total: number; count: number }[];
+  bucketMode: 'day' | 'month';
+  currency: string;
+  onSelectDate?: (dateIso: string) => void;
+}) {
+  const ct = useChartTheme();
+
+  if (!data || data.length === 0) {
+    return (
+      <div className="h-64 flex items-center justify-center text-xs text-slate-400">
+        No transactions recorded in this date range.
+      </div>
+    );
+  }
+
+  if (bucketMode === 'month') {
+    return (
+      <div className="h-64 w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} margin={{ top: 10, right: 10, left: -2, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={ct.gridStroke} />
+            <XAxis
+              dataKey="label"
+              tick={{ fontSize: 11, fill: ct.tickFill }}
+              axisLine={false}
+              tickLine={false}
+            />
+            <YAxis
+              tick={{ fontSize: 11, fill: ct.tickFill }}
+              axisLine={false}
+              tickLine={false}
+              tickFormatter={(v) =>
+                v === 0 ? '0' : v >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`
+              }
+            />
+            <Tooltip
+              cursor={{ fill: ct.cursorFill }}
+              formatter={(value) => [formatCurrency(Number(value ?? 0), currency), 'Monthly Spend']}
+              labelFormatter={(label, payload) => {
+                const row = (
+                  payload?.[0] as { payload?: { count?: number } } | undefined
+                )?.payload;
+                return `${label} • ${row?.count ?? 0} entries`;
+              }}
+              contentStyle={ct.tooltipStyle}
+              itemStyle={ct.tooltipItemStyle}
+            />
+            <Bar dataKey="total" fill="#14b8a6" radius={[8, 8, 0, 0]} maxBarSize={38} />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-64 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart
+          data={data}
+          margin={{ top: 10, right: 10, left: -2, bottom: 0 }}
+          onClick={(state) => {
+            const label = state?.activeLabel;
+            if (label && onSelectDate) {
+              const found = data.find((d) => d.label === label);
+              if (found) onSelectDate(found.date);
+            }
+          }}
+        >
+          <defs>
+            <linearGradient id="rangeFlowGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor="#14b8a6" stopOpacity={0.4} />
+              <stop offset="95%" stopColor="#d49a24" stopOpacity={0.03} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={ct.gridStroke} />
+          <XAxis
+            dataKey="label"
+            interval="preserveStartEnd"
+            minTickGap={24}
+            tick={{ fontSize: 11, fill: ct.tickFill }}
+            axisLine={false}
+            tickLine={false}
+          />
+          <YAxis
+            tick={{ fontSize: 11, fill: ct.tickFill }}
+            axisLine={false}
+            tickLine={false}
+            tickFormatter={(v) =>
+              v === 0 ? '0' : v >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`
+            }
+          />
+          <Tooltip
+            formatter={(value) => [formatCurrency(Number(value ?? 0), currency), 'Spent']}
+            labelFormatter={(label, payload) => {
+              const row = (
+                payload?.[0] as { payload?: { date?: string; count?: number } } | undefined
+              )?.payload;
+              return row
+                ? `${label} (${row.date}) • ${row.count ?? 0} ${
+                    row.count === 1 ? 'item' : 'items'
+                  }`
+                : String(label ?? '');
+            }}
+            contentStyle={ct.tooltipStyle}
+            itemStyle={ct.tooltipItemStyle}
+          />
+          <Area
+            type="monotone"
+            dataKey="total"
+            stroke="#14b8a6"
+            strokeWidth={2.5}
+            fill="url(#rangeFlowGrad)"
+            activeDot={{ r: 5, fill: '#d49a24', stroke: '#ffffff', strokeWidth: 2 }}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
 export function SpendingTrendAreaChart({
   data,
   currency,

@@ -14,12 +14,14 @@ import {
 } from 'lucide-react';
 import {
   CATEGORY_META,
+  DATE_RANGE_PRESETS,
   EXPENSE_CATEGORIES,
   PAYMENT_METHODS,
+  computeDateRangeFromPreset,
   formatCurrency,
   formatDisplayDate,
   getTodayISO,
-  getWeekBoundsMondayToSunday,
+  type DateRangePresetKey,
 } from '@/lib/constants';
 import type { ExpenseWithUser, FamilyRecord, UserRecord } from '@/lib/types';
 
@@ -72,66 +74,18 @@ export default function ExpensesTab({
     filters.recurringOnly
   );
 
-  function applyPreset(
-    preset:
-      | 'today'
-      | 'week'
-      | 'last30'
-      | 'month'
-      | 'lastMonth'
-      | 'year'
-      | 'lastYear'
-      | 'all'
-  ) {
-    const today = getTodayISO();
-    const y = Number(today.slice(0, 4));
-    const m = Number(today.slice(5, 7));
+  function applyPreset(preset: Exclude<DateRangePresetKey, 'CUSTOM'>) {
+    const bounds = computeDateRangeFromPreset(preset, getTodayISO());
+    onChangeFilters({
+      ...filters,
+      startDate: bounds.start,
+      endDate: bounds.end,
+    });
+  }
 
-    if (preset === 'today') {
-      onChangeFilters({ ...filters, startDate: today, endDate: today });
-    } else if (preset === 'week') {
-      const wb = getWeekBoundsMondayToSunday(today);
-      onChangeFilters({ ...filters, startDate: wb.start, endDate: wb.end });
-    } else if (preset === 'last30') {
-      const d = new Date(`${today}T12:00:00`);
-      d.setDate(d.getDate() - 29);
-      const start = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
-        d.getDate()
-      ).padStart(2, '0')}`;
-      onChangeFilters({ ...filters, startDate: start, endDate: today });
-    } else if (preset === 'month') {
-      const lastDay = new Date(y, m, 0).getDate();
-      onChangeFilters({
-        ...filters,
-        startDate: `${today.slice(0, 7)}-01`,
-        endDate: `${today.slice(0, 7)}-${String(lastDay).padStart(2, '0')}`,
-      });
-    } else if (preset === 'lastMonth') {
-      const prev = new Date(y, m - 2, 1);
-      const py = prev.getFullYear();
-      const pm = prev.getMonth() + 1;
-      const lastDay = new Date(py, pm, 0).getDate();
-      const key = `${py}-${String(pm).padStart(2, '0')}`;
-      onChangeFilters({
-        ...filters,
-        startDate: `${key}-01`,
-        endDate: `${key}-${String(lastDay).padStart(2, '0')}`,
-      });
-    } else if (preset === 'year') {
-      onChangeFilters({
-        ...filters,
-        startDate: `${y}-01-01`,
-        endDate: `${y}-12-31`,
-      });
-    } else if (preset === 'lastYear') {
-      onChangeFilters({
-        ...filters,
-        startDate: `${y - 1}-01-01`,
-        endDate: `${y - 1}-12-31`,
-      });
-    } else {
-      onChangeFilters({ ...filters, startDate: '', endDate: '' });
-    }
+  function isPresetActive(preset: Exclude<DateRangePresetKey, 'CUSTOM'>): boolean {
+    const bounds = computeDateRangeFromPreset(preset, getTodayISO());
+    return filters.startDate === bounds.start && filters.endDate === bounds.end;
   }
 
   function buildExportUrl(format: 'csv' | 'xls') {
@@ -166,27 +120,24 @@ export default function ExpensesTab({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                ['today', 'Today'],
-                ['week', 'This Week'],
-                ['last30', 'Last 30 Days'],
-                ['month', 'This Month'],
-                ['lastMonth', 'Last Month'],
-                ['year', 'This Year'],
-                ['lastYear', 'Last Year'],
-                ['all', 'All Time'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => applyPreset(key)}
-                className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950 hover:text-teal-800 dark:hover:text-teal-300 text-slate-600 dark:text-slate-300 transition"
-              >
-                {label}
-              </button>
-            ))}
+            {DATE_RANGE_PRESETS.map((p) => {
+              const active = isPresetActive(p.key);
+              return (
+                <button
+                  key={p.key}
+                  type="button"
+                  title={`${p.fullName} — ${p.explanation}`}
+                  onClick={() => applyPreset(p.key)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                    active
+                      ? 'bg-teal-700 text-white shadow-sm ring-1 ring-gold-400/60'
+                      : 'bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950 hover:text-teal-800 dark:hover:text-teal-300 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              );
+            })}
             {hasActiveFilter && (
               <button
                 type="button"

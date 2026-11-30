@@ -73,6 +73,9 @@ export async function GET(request: Request) {
     const selectedMonth = searchParams.get('selectedMonth') || undefined;
     const selectedYearParam = searchParams.get('selectedYear');
     const selectedYear = selectedYearParam ? Number(selectedYearParam) : undefined;
+    const rangePreset = searchParams.get('rangePreset') || undefined;
+    const rangeStart = searchParams.get('rangeStart') || undefined;
+    const rangeEnd = searchParams.get('rangeEnd') || undefined;
 
     // Fetch all expenses strictly scoped to this family_id
     const allExpenses = await queryAll<ExpenseWithUser>(
@@ -82,7 +85,7 @@ export async function GET(request: Request) {
       [familyId]
     );
 
-    // Compute live daily/weekly/monthly/yearly aggregations
+    // Compute live daily/weekly/monthly/yearly + financial range aggregations
     const summary = computeAnalyticsSummary({
       allExpenses,
       family: session.family,
@@ -91,6 +94,9 @@ export async function GET(request: Request) {
       selectedWeekDate,
       selectedMonth,
       selectedYear,
+      rangePreset,
+      rangeStart,
+      rangeEnd,
     });
 
     // Apply user filters for the expense table

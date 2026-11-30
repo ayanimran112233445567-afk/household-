@@ -1,10 +1,13 @@
 import {
   CATEGORY_META,
+  DATE_RANGE_PRESETS,
   EXPENSE_CATEGORIES,
   MONTH_NAMES,
+  computeDateRangeFromPreset,
   formatCurrency,
   getTodayISO,
   getWeekBoundsMondayToSunday,
+  type DateRangePresetKey,
   type ExpenseCategory,
 } from './constants';
 import type {
@@ -16,6 +19,7 @@ import type {
   FamilyRecord,
   MemberTotal,
   PaymentMethodTotal,
+  RangeAnalytics,
   UserRecord,
 } from './types';
 
@@ -134,6 +138,9 @@ export function computeAnalyticsSummary(params: {
   selectedWeekDate?: string;
   selectedMonth?: string; // YYYY-MM
   selectedYear?: number;
+  rangePreset?: string;
+  rangeStart?: string;
+  rangeEnd?: string;
 }): AnalyticsSummary {
   const { allExpenses, family, members } = params;
   const today = getTodayISO();
@@ -364,6 +371,136 @@ export function computeAnalyticsSummary(params: {
     if (!latestDate || e.expense_date > latestDate) latestDate = e.expense_date;
   }
 
+  // 5B. Custom / Financial Preset Range Analytics (0D, 7D, MTD, 30D, QTD, 90D, 6M, YTD, 1Y, ALL, CUSTOM)
+  const rangePreset = (params.rangePreset || 'MTD') as DateRangePresetKey;
+  let effStart = params.rangeStart || '';
+  let effEnd = params.rangeEnd || '';
+  let rangeLabel = 'Custom Range';
+
+  if (rangePreset !== 'CUSTOM') {
+    const presetMeta = DATE_RANGE_PRESETS.find((p) => p.key === rangePreset);
+    if (presetMeta) {
+      rangeLabel = presetMeta.fullName;
+      const computed = computeDateRangeFromPreset(presetMeta.key, today);
+      effStart = computed.start;
+      effEnd = computed.end;
+    }
+  } else if (effStart || effEnd) {
+    rangeLabel = `${effStart || earliestDate || '...'} to ${effEnd || today}`;
+  }
+
+  const rangeItems = allExpenses.filter((e) => {
+    if (effStart && e.expense_date < effStart) return false;
+    if (effEnd && e.expense_date > effEnd) return false;
+    return true;
+  });
+
+  const displayStart = effStart || earliestDate || today;
+  const displayEnd = effEnd || latestDate || today;
+  const startMs = new Date(`${displayStart}T12:00:00`).getTime();
+  const endMs = new Date(`${displayEnd}T12:00:00`).getTime();
+  const daySpan = Math.max(1, Math.round((endMs - startMs) / 86400000) + 1);
+
+  const rangeTotal = round2(
+    rangeItems.reduce((s, e) => s + Number(e.amount || 0), 0)
+  );
+
+  // Previous equivalent window comparison (skip for ALL)
+  let prevPeriodTotal = 0;
+  if (rangePreset !== 'ALL' && effStart && effEnd) {
+    const prevEnd = shiftDateISO(effStart, -1);
+    const prevStart = shiftDateISO(prevEnd, -(daySpan - 1));
+    prevPeriodTotal = round2(
+      allExpenses
+        .filter((e) => e.expense_date >= prevStart && e.expense_date <= prevEnd)
+        .reduce((s, e) => s + Number(e.amount || 0), 0)
+    );
+  }
+  const rangeChangePct =
+    prevPeriodTotal > 0
+      ? round2(((rangeTotal - prevPeriodTotal) / prevPeriodTotal) * 100)
+      : 0;
+
+  let rangeHighestItem: ExpenseWithUser | null = null;
+  for (const it of rangeItems) {
+    if (!rangeHighestItem || Number(it.amount) > Number(rangeHighestItem.amount)) {
+      rangeHighestItem = it;
+    }
+  }
+
+  // Auto-bucket timeline: by day if <= 95 days, by month if > 95 days (6M, YTD, 1Y, ALL)
+  const bucketMode: 'day' | 'month' = daySpan <= 95 ? 'day' : 'month';
+  const rangeTimeline: RangeAnalytics['timeline'] = [];
+
+  if (bucketMode === 'day') {
+    for (let i = 0; i < daySpan; i++) {
+      const dIso = shiftDateISO(displayStart, i);
+      const stats = byDateMap.get(dIso) || { total: 0, count: 0 };
+      const [, mm, dd] = dIso.split('-');
+      rangeTimeline.push({
+        key: dIso,
+        label: `${Number(dd)} ${MONTH_NAMES[Number(mm) - 1]}`,
+        date: dIso,
+        total: round2(stats.total),
+        count: stats.count,
+      });
+    }
+  } else {
+    // Group chronologically by YYYY-MM from displayStart's month to displayEnd's month
+    const [sy, sm] = displayStart.split('-').map(Number);
+    const [ey, em] = displayEnd.split('-').map(Number);
+    let cy = sy;
+    let cm = sm;
+    const monthTotals = new Map<string, { total: number; count: number }>();
+    for (const item of rangeItems) {
+      const mk = item.expense_date.slice(0, 7);
+      const cur = monthTotals.get(mk) || { total: 0, count: 0 };
+      cur.total += Number(item.amount || 0);
+      cur.count += 1;
+      monthTotals.set(mk, cur);
+    }
+    let guard = 0;
+    while ((cy < ey || (cy === ey && cm <= em)) && guard < 120) {
+      const mk = `${cy}-${String(cm).padStart(2, '0')}`;
+      const stats = monthTotals.get(mk) || { total: 0, count: 0 };
+      rangeTimeline.push({
+        key: mk,
+        label: `${MONTH_NAMES[cm - 1]} ${String(cy).slice(2)}`,
+        date: `${mk}-01`,
+        total: round2(stats.total),
+        count: stats.count,
+      });
+      cm += 1;
+      if (cm > 12) {
+        cm = 1;
+        cy += 1;
+      }
+      guard++;
+    }
+  }
+
+  const rangeAnalytics: RangeAnalytics = {
+    preset: rangePreset,
+    label: rangeLabel,
+    start: displayStart,
+    end: displayEnd,
+    daySpan,
+    total: rangeTotal,
+    previousPeriodTotal: prevPeriodTotal,
+    changePct: rangeChangePct,
+    dailyAverage: round2(rangeTotal / daySpan),
+    averageTransaction:
+      rangeItems.length > 0 ? round2(rangeTotal / rangeItems.length) : 0,
+    count: rangeItems.length,
+    highestItem: rangeHighestItem,
+    byCategory: buildCategoryTotals(rangeItems),
+    byMember: buildMemberTotals(rangeItems, members),
+    byPaymentMethod: buildPaymentMethodTotals(rangeItems),
+    bucketMode,
+    timeline: rangeTimeline,
+    items: rangeItems,
+  };
+
   // 6. Rolling 30-Day Trend ending at selectedDate (or today)
   const trendEnd = targetDate <= today ? targetDate : today;
   const recent30DaysTrend: {
@@ -475,6 +612,7 @@ export function computeAnalyticsSummary(params: {
   }
 
   return {
+    range: rangeAnalytics,
     daily: {
       date: targetDate,
       total: dailyTotal,

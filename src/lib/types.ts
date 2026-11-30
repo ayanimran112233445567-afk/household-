@@ -94,7 +94,35 @@ export interface DayStripItem {
   isToday: boolean;
 }
 
+export interface RangeAnalytics {
+  preset: string;
+  label: string;
+  start: string;
+  end: string;
+  daySpan: number;
+  total: number;
+  previousPeriodTotal: number;
+  changePct: number;
+  dailyAverage: number;
+  averageTransaction: number;
+  count: number;
+  highestItem: ExpenseWithUser | null;
+  byCategory: CategoryTotal[];
+  byMember: MemberTotal[];
+  byPaymentMethod: PaymentMethodTotal[];
+  bucketMode: 'day' | 'month';
+  timeline: {
+    key: string;
+    label: string;
+    date: string;
+    total: number;
+    count: number;
+  }[];
+  items: ExpenseWithUser[];
+}
+
 export interface AnalyticsSummary {
+  range: RangeAnalytics;
   daily: {
     date: string;
     total: number;
