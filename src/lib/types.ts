@@ -69,6 +69,13 @@ export interface MemberTotal {
   percentage: number;
 }
 
+export interface PaymentMethodTotal {
+  method: string;
+  total: number;
+  count: number;
+  percentage: number;
+}
+
 export interface ExecutiveInsight {
   id: string;
   tone: 'positive' | 'warning' | 'danger' | 'info';
@@ -76,25 +83,47 @@ export interface ExecutiveInsight {
   description: string;
 }
 
+export interface DayStripItem {
+  date: string;
+  dayNum: number;
+  weekdayShort: string;
+  monthShort: string;
+  total: number;
+  count: number;
+  isSelected: boolean;
+  isToday: boolean;
+}
+
 export interface AnalyticsSummary {
   daily: {
     date: string;
     total: number;
     previousDayTotal: number;
+    changePct: number;
+    averageItem: number;
+    highestItem: ExpenseWithUser | null;
+    shareOfMonthBudgetPct: number;
     count: number;
     items: ExpenseWithUser[];
     byCategory: CategoryTotal[];
+    byMember: MemberTotal[];
+    byPaymentMethod: PaymentMethodTotal[];
+    dayStrip: DayStripItem[];
   };
   weekly: {
     start: string;
     end: string;
     total: number;
     previousWeekTotal: number;
+    changePct: number;
     dailyAverage: number;
+    highestDay: { date: string; label: string; total: number } | null;
     count: number;
     days: { date: string; label: string; shortLabel: string; total: number; count: number }[];
     items: ExpenseWithUser[];
     byCategory: CategoryTotal[];
+    byMember: MemberTotal[];
+    byPaymentMethod: PaymentMethodTotal[];
   };
   monthly: {
     month: string; // YYYY-MM
@@ -114,8 +143,16 @@ export interface AnalyticsSummary {
     count: number;
     byCategory: CategoryTotal[];
     byMember: MemberTotal[];
-    byPaymentMethod: { method: string; total: number; count: number; percentage: number }[];
-    dailyTimeline: { day: number; date: string; label: string; total: number; cumulative: number }[];
+    byPaymentMethod: PaymentMethodTotal[];
+    dailyTimeline: {
+      day: number;
+      date: string;
+      label: string;
+      weekdayShort: string;
+      total: number;
+      count: number;
+      cumulative: number;
+    }[];
     items: ExpenseWithUser[];
   };
   yearly: {
@@ -140,6 +177,7 @@ export interface AnalyticsSummary {
     }[];
     byCategory: CategoryTotal[];
     byMember: MemberTotal[];
+    byPaymentMethod: PaymentMethodTotal[];
   };
   allTime: {
     total: number;

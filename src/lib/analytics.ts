@@ -10,12 +10,16 @@ import {
 import type {
   AnalyticsSummary,
   CategoryTotal,
+  DayStripItem,
   ExecutiveInsight,
   ExpenseWithUser,
   FamilyRecord,
   MemberTotal,
+  PaymentMethodTotal,
   UserRecord,
 } from './types';
+
+const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
@@ -103,6 +107,25 @@ function buildMemberTotals(
     .sort((a, b) => b.total - a.total);
 }
 
+function buildPaymentMethodTotals(items: ExpenseWithUser[]): PaymentMethodTotal[] {
+  const grandTotal = items.reduce((sum, e) => sum + Number(e.amount || 0), 0);
+  const map = new Map<string, { total: number; count: number }>();
+  for (const item of items) {
+    const prev = map.get(item.payment_method) || { total: 0, count: 0 };
+    prev.total += Number(item.amount || 0);
+    prev.count += 1;
+    map.set(item.payment_method, prev);
+  }
+  return Array.from(map.entries())
+    .map(([method, val]) => ({
+      method,
+      total: round2(val.total),
+      count: val.count,
+      percentage: grandTotal > 0 ? round2((val.total / grandTotal) * 100) : 0,
+    }))
+    .sort((a, b) => b.total - a.total);
+}
+
 export function computeAnalyticsSummary(params: {
   allExpenses: ExpenseWithUser[];
   family: FamilyRecord;
@@ -119,16 +142,58 @@ export function computeAnalyticsSummary(params: {
   const targetMonth = params.selectedMonth || today.slice(0, 7);
   const targetYear = params.selectedYear || Number(today.slice(0, 4));
   const currency = family.currency;
+  const budget = Number(family.monthly_budget || 0);
 
-  // 1. Daily View
+  // Pre-index totals by date for fast calendar/strip building
+  const byDateMap = new Map<string, { total: number; count: number }>();
+  for (const e of allExpenses) {
+    const cur = byDateMap.get(e.expense_date) || { total: 0, count: 0 };
+    cur.total += Number(e.amount || 0);
+    cur.count += 1;
+    byDateMap.set(e.expense_date, cur);
+  }
+
+  // 1. Daily View (Full Detailed Analytics + 14-day interactive strip)
   const dailyItems = allExpenses.filter((e) => e.expense_date === targetDate);
   const dailyTotal = round2(dailyItems.reduce((s, e) => s + Number(e.amount), 0));
   const prevDayDate = shiftDateISO(targetDate, -1);
-  const previousDayTotal = round2(
-    allExpenses
-      .filter((e) => e.expense_date === prevDayDate)
-      .reduce((s, e) => s + Number(e.amount), 0)
-  );
+  const previousDayTotal = round2(byDateMap.get(prevDayDate)?.total || 0);
+  const dailyChangePct =
+    previousDayTotal > 0
+      ? round2(((dailyTotal - previousDayTotal) / previousDayTotal) * 100)
+      : dailyTotal > 0
+      ? 100
+      : 0;
+  const dailyAverageItem =
+    dailyItems.length > 0 ? round2(dailyTotal / dailyItems.length) : 0;
+  let dailyHighestItem: ExpenseWithUser | null = null;
+  for (const item of dailyItems) {
+    if (!dailyHighestItem || Number(item.amount) > Number(dailyHighestItem.amount)) {
+      dailyHighestItem = item;
+    }
+  }
+  const shareOfMonthBudgetPct =
+    budget > 0 ? round2((dailyTotal / budget) * 100) : 0;
+
+  // Build 14-day interactive ribbon around selectedDate (ending at today if close to today)
+  const dayStrip: DayStripItem[] = [];
+  const endOffset = targetDate >= today ? 0 : Math.min(3, Math.floor((new Date(`${today}T12:00:00`).getTime() - new Date(`${targetDate}T12:00:00`).getTime()) / 86400000));
+  const anchorEnd = shiftDateISO(targetDate, endOffset);
+  for (let i = 13; i >= 0; i--) {
+    const dIso = shiftDateISO(anchorEnd, -i);
+    const dObj = new Date(`${dIso}T12:00:00`);
+    const stats = byDateMap.get(dIso) || { total: 0, count: 0 };
+    dayStrip.push({
+      date: dIso,
+      dayNum: dObj.getDate(),
+      weekdayShort: WEEKDAY_SHORT[dObj.getDay()],
+      monthShort: MONTH_NAMES[dObj.getMonth()],
+      total: round2(stats.total),
+      count: stats.count,
+      isSelected: dIso === targetDate,
+      isToday: dIso === today,
+    });
+  }
 
   // 2. Weekly View (Monday through Sunday)
   const weekBounds = getWeekBoundsMondayToSunday(targetWeekDate);
@@ -147,6 +212,10 @@ export function computeAnalyticsSummary(params: {
       )
       .reduce((s, e) => s + Number(e.amount), 0)
   );
+  const weeklyChangePct =
+    previousWeekTotal > 0
+      ? round2(((weeklyTotal - previousWeekTotal) / previousWeekTotal) * 100)
+      : 0;
 
   const weeklyDays = weekBounds.days.map((d) => {
     const dayItems = weeklyItems.filter((e) => e.expense_date === d.date);
@@ -156,6 +225,13 @@ export function computeAnalyticsSummary(params: {
       count: dayItems.length,
     };
   });
+
+  let highestWeekDay: { date: string; label: string; total: number } | null = null;
+  for (const d of weeklyDays) {
+    if (d.total > 0 && (!highestWeekDay || d.total > highestWeekDay.total)) {
+      highestWeekDay = { date: d.date, label: d.label, total: d.total };
+    }
+  }
 
   // 3. Monthly View
   const monthlyItems = allExpenses.filter((e) =>
@@ -175,7 +251,6 @@ export function computeAnalyticsSummary(params: {
       ? round2(((monthlyTotal - previousMonthTotal) / previousMonthTotal) * 100)
       : 0;
 
-  const budget = Number(family.monthly_budget || 0);
   const remaining = round2(budget - monthlyTotal);
   const percentUsed = budget > 0 ? round2((monthlyTotal / budget) * 100) : 0;
   const status: 'on_track' | 'warning' | 'over_budget' =
@@ -201,51 +276,37 @@ export function computeAnalyticsSummary(params: {
     ? round2(monthlyDailyAvg * daysInMonth)
     : monthlyTotal;
 
-  // Day-by-day timeline for the selected month
+  // Complete day-by-day calendar timeline for the selected month
   let cumulative = 0;
   const dailyTimeline: {
     day: number;
     date: string;
     label: string;
+    weekdayShort: string;
     total: number;
+    count: number;
     cumulative: number;
   }[] = [];
   for (let day = 1; day <= daysInMonth; day++) {
     const dateIso = `${targetMonth}-${String(day).padStart(2, '0')}`;
-    if (isCurrentMonth && dateIso > today) break;
-    const daySum = round2(
-      monthlyItems
-        .filter((e) => e.expense_date === dateIso)
-        .reduce((s, e) => s + Number(e.amount), 0)
-    );
+    const dObj = new Date(`${dateIso}T12:00:00`);
+    const stats = byDateMap.get(dateIso) || { total: 0, count: 0 };
+    const daySum = round2(stats.total);
     cumulative = round2(cumulative + daySum);
     dailyTimeline.push({
       day,
       date: dateIso,
       label: `${day} ${MONTH_NAMES[mNum - 1] || ''}`,
+      weekdayShort: WEEKDAY_SHORT[dObj.getDay()],
       total: daySum,
+      count: stats.count,
       cumulative,
     });
   }
 
-  const paymentMap = new Map<string, { total: number; count: number }>();
-  for (const item of monthlyItems) {
-    const prev = paymentMap.get(item.payment_method) || { total: 0, count: 0 };
-    prev.total += Number(item.amount);
-    prev.count += 1;
-    paymentMap.set(item.payment_method, prev);
-  }
-  const byPaymentMethod = Array.from(paymentMap.entries())
-    .map(([method, val]) => ({
-      method,
-      total: round2(val.total),
-      count: val.count,
-      percentage: monthlyTotal > 0 ? round2((val.total / monthlyTotal) * 100) : 0,
-    }))
-    .sort((a, b) => b.total - a.total);
-
   const monthlyByCategory = buildCategoryTotals(monthlyItems);
   const monthlyByMember = buildMemberTotals(monthlyItems, members);
+  const monthlyByPaymentMethod = buildPaymentMethodTotals(monthlyItems);
 
   // 4. Yearly View (Jan - Dec)
   const yearPrefix = `${targetYear}-`;
@@ -303,7 +364,8 @@ export function computeAnalyticsSummary(params: {
     if (!latestDate || e.expense_date > latestDate) latestDate = e.expense_date;
   }
 
-  // 6. Rolling Last-30-Days Time-to-Time Trend
+  // 6. Rolling 30-Day Trend ending at selectedDate (or today)
+  const trendEnd = targetDate <= today ? targetDate : today;
   const recent30DaysTrend: {
     date: string;
     shortDate: string;
@@ -311,14 +373,14 @@ export function computeAnalyticsSummary(params: {
     count: number;
   }[] = [];
   for (let i = 29; i >= 0; i--) {
-    const dIso = shiftDateISO(today, -i);
-    const items = allExpenses.filter((e) => e.expense_date === dIso);
+    const dIso = shiftDateISO(trendEnd, -i);
+    const stats = byDateMap.get(dIso) || { total: 0, count: 0 };
     const [, mm, dd] = dIso.split('-');
     recent30DaysTrend.push({
       date: dIso,
       shortDate: `${Number(dd)} ${MONTH_NAMES[Number(mm) - 1]}`,
-      total: round2(items.reduce((s, e) => s + Number(e.amount), 0)),
-      count: items.length,
+      total: round2(stats.total),
+      count: stats.count,
     });
   }
 
@@ -330,41 +392,41 @@ export function computeAnalyticsSummary(params: {
     recurringTemplates.reduce((s, e) => s + Number(e.amount), 0)
   );
 
-  // 8. Plain-Language Executive Insights (explains every key signal clearly)
+  // 8. Plain-Language Executive Insights
   const insights: ExecutiveInsight[] = [];
 
   if (status === 'over_budget') {
     insights.push({
       id: 'budget-over',
       tone: 'danger',
-      title: 'Monthly Budget Exceeded',
-      description: `You have spent ${formatCurrency(
+      title: `Budget Alert (${targetMonth})`,
+      description: `Spending is ${formatCurrency(
         Math.abs(remaining),
         currency
-      )} above your ${formatCurrency(
+      )} over your ${formatCurrency(
         budget,
         currency
-      )} monthly limit. Review non-essential categories like Shopping or Dining to rebalance.`,
+      )} limit. Review Dining & Shopping to bring ${targetMonth} back under control.`,
     });
   } else if (status === 'warning') {
     insights.push({
       id: 'budget-warn',
       tone: 'warning',
-      title: 'Approaching Monthly Limit',
-      description: `${percentUsed.toFixed(0)}% of your budget is used. Keep daily spending under ${formatCurrency(
+      title: `Approaching Limit (${targetMonth})`,
+      description: `${percentUsed.toFixed(0)}% of your budget is used. Stay under ${formatCurrency(
         safeDailySpend,
         currency
-      )}/day for the remaining ${daysRemaining} days to finish on target.`,
+      )}/day for the remaining ${daysRemaining} days.`,
     });
   } else {
     insights.push({
       id: 'budget-ok',
       tone: 'positive',
-      title: 'Healthy Budget Pace',
-      description: `You still have ${formatCurrency(
+      title: `On Track (${targetMonth})`,
+      description: `${formatCurrency(
         remaining,
         currency
-      )} remaining (${(100 - percentUsed).toFixed(0)}% free). Your safe daily allowance is ${formatCurrency(
+      )} remains (${(100 - percentUsed).toFixed(0)}% free). Safe daily allowance: ${formatCurrency(
         safeDailySpend || monthlyDailyAvg,
         currency
       )}/day.`,
@@ -377,11 +439,9 @@ export function computeAnalyticsSummary(params: {
       id: 'top-category',
       tone: 'info',
       title: `Top Category: ${topCat.category}`,
-      description: `${topCat.category} accounts for ${topCat.percentage.toFixed(
+      description: `${topCat.category} leads ${targetMonth} at ${topCat.percentage.toFixed(
         1
-      )}% (${formatCurrency(topCat.total, currency)}) of ${targetMonth} spending across ${
-        topCat.count
-      } entries.`,
+      )}% (${formatCurrency(topCat.total, currency)}) across ${topCat.count} entries.`,
     });
   }
 
@@ -390,8 +450,8 @@ export function computeAnalyticsSummary(params: {
     insights.push({
       id: 'mom-compare',
       tone: monthOverMonthChangePct <= 0 ? 'positive' : 'warning',
-      title: `${Math.abs(monthOverMonthChangePct).toFixed(1)}% ${dir} than ${prevMonthKey}`,
-      description: `Last month (${prevMonthKey}) totaled ${formatCurrency(
+      title: `${Math.abs(monthOverMonthChangePct).toFixed(1)}% ${dir} vs ${prevMonthKey}`,
+      description: `${prevMonthKey} totaled ${formatCurrency(
         previousMonthTotal,
         currency
       )}, compared to ${formatCurrency(monthlyTotal, currency)} in ${targetMonth}.`,
@@ -403,14 +463,14 @@ export function computeAnalyticsSummary(params: {
     insights.push({
       id: 'recurring-share',
       tone: 'info',
-      title: `Fixed Recurring Bills (${fixedPct.toFixed(0)}% of Budget)`,
-      description: `${recurringTemplates.length} auto-logged monthly bills total ${formatCurrency(
+      title: `Fixed Bills: ${fixedPct.toFixed(0)}% of Budget`,
+      description: `${recurringTemplates.length} recurring monthly bills total ${formatCurrency(
         recurringMonthlyTotal,
         currency
       )}/mo, leaving ${formatCurrency(
         Math.max(0, budget - recurringMonthlyTotal),
         currency
-      )} for flexible daily expenses.`,
+      )} for flexible spending.`,
     });
   }
 
@@ -419,20 +479,31 @@ export function computeAnalyticsSummary(params: {
       date: targetDate,
       total: dailyTotal,
       previousDayTotal,
+      changePct: dailyChangePct,
+      averageItem: dailyAverageItem,
+      highestItem: dailyHighestItem,
+      shareOfMonthBudgetPct,
       count: dailyItems.length,
       items: dailyItems,
       byCategory: buildCategoryTotals(dailyItems),
+      byMember: buildMemberTotals(dailyItems, members),
+      byPaymentMethod: buildPaymentMethodTotals(dailyItems),
+      dayStrip,
     },
     weekly: {
       start: weekBounds.start,
       end: weekBounds.end,
       total: weeklyTotal,
       previousWeekTotal,
+      changePct: weeklyChangePct,
       dailyAverage: round2(weeklyTotal / 7),
+      highestDay: highestWeekDay,
       count: weeklyItems.length,
       days: weeklyDays,
       items: weeklyItems,
       byCategory: buildCategoryTotals(weeklyItems),
+      byMember: buildMemberTotals(weeklyItems, members),
+      byPaymentMethod: buildPaymentMethodTotals(weeklyItems),
     },
     monthly: {
       month: targetMonth,
@@ -452,7 +523,7 @@ export function computeAnalyticsSummary(params: {
       count: monthlyItems.length,
       byCategory: monthlyByCategory,
       byMember: monthlyByMember,
-      byPaymentMethod,
+      byPaymentMethod: monthlyByPaymentMethod,
       dailyTimeline,
       items: monthlyItems,
     },
@@ -470,6 +541,7 @@ export function computeAnalyticsSummary(params: {
       months,
       byCategory: buildCategoryTotals(yearlyItems),
       byMember: buildMemberTotals(yearlyItems, members),
+      byPaymentMethod: buildPaymentMethodTotals(yearlyItems),
     },
     allTime: {
       total: allTimeTotal,

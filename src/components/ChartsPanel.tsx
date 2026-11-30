@@ -293,16 +293,28 @@ export function CategoryPieChart({
 export function WeeklyBarChart({
   days,
   currency,
+  onSelectDate,
 }: {
   days: { date: string; shortLabel: string; label: string; total: number; count: number }[];
   currency: string;
+  onSelectDate?: (dateIso: string) => void;
 }) {
   const ct = useChartTheme();
 
   return (
     <div className="h-64 w-full">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={days} margin={{ top: 10, right: 8, left: -4, bottom: 0 }}>
+        <BarChart
+          data={days}
+          margin={{ top: 10, right: 8, left: -4, bottom: 0 }}
+          onClick={(state) => {
+            const label = state?.activeLabel;
+            if (label && onSelectDate) {
+              const found = days.find((d) => d.shortLabel === label);
+              if (found) onSelectDate(found.date);
+            }
+          }}
+        >
           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={ct.gridStroke} />
           <XAxis
             dataKey="shortLabel"

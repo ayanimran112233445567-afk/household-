@@ -58,19 +58,65 @@ export default function HomeExpenseApp({
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
   const [syncing, setSyncing] = useState(false);
 
-  // Period selectors for analytics
+  // Period selectors for analytics (synchronized together!)
   const today = getTodayISO();
   const [selectedDate, setSelectedDate] = useState(today);
   const [selectedWeekDate, setSelectedWeekDate] = useState(today);
   const [selectedMonth, setSelectedMonth] = useState(today.slice(0, 7));
   const [selectedYear, setSelectedYear] = useState(Number(today.slice(0, 4)));
 
+  function handleSyncDate(nextDate: string) {
+    if (!nextDate) return;
+    setSelectedDate(nextDate);
+    setSelectedWeekDate(nextDate);
+    setSelectedMonth(nextDate.slice(0, 7));
+    setSelectedYear(Number(nextDate.slice(0, 4)));
+  }
+
+  function handleSyncWeekDate(nextWeekDate: string) {
+    if (!nextWeekDate) return;
+    setSelectedWeekDate(nextWeekDate);
+    setSelectedDate(nextWeekDate);
+    setSelectedMonth(nextWeekDate.slice(0, 7));
+    setSelectedYear(Number(nextWeekDate.slice(0, 4)));
+  }
+
+  function handleSyncMonth(nextMonth: string) {
+    if (!nextMonth) return;
+    setSelectedMonth(nextMonth);
+    setSelectedYear(Number(nextMonth.slice(0, 4)));
+    if (!selectedDate.startsWith(nextMonth)) {
+      const fallbackDate =
+        nextMonth === today.slice(0, 7) ? today : `${nextMonth}-15`;
+      setSelectedDate(fallbackDate);
+      setSelectedWeekDate(fallbackDate);
+    }
+  }
+
+  function handleSyncYear(nextYear: number) {
+    setSelectedYear(nextYear);
+    const currentMonthNum = selectedMonth.slice(5, 7) || today.slice(5, 7);
+    const syncedMonth = `${nextYear}-${currentMonthNum}`;
+    setSelectedMonth(syncedMonth);
+    const syncedDate =
+      syncedMonth === today.slice(0, 7) ? today : `${syncedMonth}-15`;
+    setSelectedDate(syncedDate);
+    setSelectedWeekDate(syncedDate);
+  }
+
   // Filters for expenses ledger
   const [filters, setFilters] = useState<ExpenseFilters>(DEFAULT_FILTERS);
 
   // Quick Add / Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalDefaultDate, setModalDefaultDate] = useState<string | undefined>(undefined);
   const [editingExpense, setEditingExpense] = useState<ExpenseWithUser | null>(null);
+
+  function openQuickAdd(dateOverride?: string) {
+    setEditingExpense(null);
+    setModalDefaultDate(dateOverride);
+    setModalOpen(true);
+  }
 
   // Toast feedback
   const [toast, setToast] = useState<string | null>(null);
@@ -317,11 +363,10 @@ export default function HomeExpenseApp({
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition ${
-                  active
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-bold transition ${active
                     ? 'bg-teal-50 dark:bg-teal-950/80 text-teal-800 dark:text-teal-300'
                     : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
-                }`}
+                  }`}
               >
                 {item.icon}
                 {item.label}
@@ -447,14 +492,11 @@ export default function HomeExpenseApp({
                   selectedWeekDate={selectedWeekDate}
                   selectedMonth={selectedMonth}
                   selectedYear={selectedYear}
-                  onChangeDate={setSelectedDate}
-                  onChangeWeekDate={setSelectedWeekDate}
-                  onChangeMonth={setSelectedMonth}
-                  onChangeYear={setSelectedYear}
-                  onQuickAdd={() => {
-                    setEditingExpense(null);
-                    setModalOpen(true);
-                  }}
+                  onChangeDate={handleSyncDate}
+                  onChangeWeekDate={handleSyncWeekDate}
+                  onChangeMonth={handleSyncMonth}
+                  onChangeYear={handleSyncYear}
+                  onQuickAdd={(dateOverride) => openQuickAdd(dateOverride)}
                   onEditExpense={(exp) => {
                     setEditingExpense(exp);
                     setModalOpen(true);
@@ -531,11 +573,10 @@ export default function HomeExpenseApp({
           <button
             type="button"
             onClick={() => setActiveTab('dashboard')}
-            className={`flex flex-col items-center gap-0.5 py-1.5 rounded-xl text-[10px] font-bold ${
-              activeTab === 'dashboard'
+            className={`flex flex-col items-center gap-0.5 py-1.5 rounded-xl text-[10px] font-bold ${activeTab === 'dashboard'
                 ? 'text-teal-700 dark:text-teal-400'
                 : 'text-slate-500 dark:text-slate-400'
-            }`}
+              }`}
           >
             <LayoutDashboard className="w-5 h-5" />
             Overview
@@ -544,11 +585,10 @@ export default function HomeExpenseApp({
           <button
             type="button"
             onClick={() => setActiveTab('expenses')}
-            className={`flex flex-col items-center gap-0.5 py-1.5 rounded-xl text-[10px] font-bold ${
-              activeTab === 'expenses'
+            className={`flex flex-col items-center gap-0.5 py-1.5 rounded-xl text-[10px] font-bold ${activeTab === 'expenses'
                 ? 'text-teal-700 dark:text-teal-400'
                 : 'text-slate-500 dark:text-slate-400'
-            }`}
+              }`}
           >
             <Receipt className="w-5 h-5" />
             Expenses
@@ -572,11 +612,10 @@ export default function HomeExpenseApp({
           <button
             type="button"
             onClick={() => setActiveTab('reports')}
-            className={`flex flex-col items-center gap-0.5 py-1.5 rounded-xl text-[10px] font-bold ${
-              activeTab === 'reports'
+            className={`flex flex-col items-center gap-0.5 py-1.5 rounded-xl text-[10px] font-bold ${activeTab === 'reports'
                 ? 'text-teal-700 dark:text-teal-400'
                 : 'text-slate-500 dark:text-slate-400'
-            }`}
+              }`}
           >
             <BarChart3 className="w-5 h-5" />
             Reports
@@ -585,11 +624,10 @@ export default function HomeExpenseApp({
           <button
             type="button"
             onClick={() => setActiveTab('family')}
-            className={`flex flex-col items-center gap-0.5 py-1.5 rounded-xl text-[10px] font-bold ${
-              activeTab === 'family'
+            className={`flex flex-col items-center gap-0.5 py-1.5 rounded-xl text-[10px] font-bold ${activeTab === 'family'
                 ? 'text-teal-700 dark:text-teal-400'
                 : 'text-slate-500 dark:text-slate-400'
-            }`}
+              }`}
           >
             <Users className="w-5 h-5" />
             Family
@@ -603,6 +641,7 @@ export default function HomeExpenseApp({
         onClose={() => {
           setModalOpen(false);
           setEditingExpense(null);
+          setModalDefaultDate(undefined);
         }}
         onSaved={(msg) => {
           showToast(msg);
@@ -611,6 +650,7 @@ export default function HomeExpenseApp({
         currentUser={user}
         members={members}
         currency={family.currency}
+        defaultDate={modalDefaultDate}
         editingExpense={editingExpense}
       />
 

@@ -64,12 +64,12 @@ export default function ExpensesTab({
 
   const hasActiveFilter = Boolean(
     filters.memberId ||
-      filters.category ||
-      filters.paymentMethod ||
-      filters.startDate ||
-      filters.endDate ||
-      filters.search ||
-      filters.recurringOnly
+    filters.category ||
+    filters.paymentMethod ||
+    filters.startDate ||
+    filters.endDate ||
+    filters.search ||
+    filters.recurringOnly
   );
 
   function applyPreset(

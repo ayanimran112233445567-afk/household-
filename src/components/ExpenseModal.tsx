@@ -35,6 +35,7 @@ interface ExpenseModalProps {
   currentUser: UserRecord;
   members: UserRecord[];
   currency: string;
+  defaultDate?: string;
   editingExpense?: ExpenseWithUser | null;
 }
 
@@ -56,6 +57,7 @@ export default function ExpenseModal({
   currentUser,
   members,
   currency,
+  defaultDate,
   editingExpense,
 }: ExpenseModalProps) {
   const [amount, setAmount] = useState('');
@@ -83,12 +85,12 @@ export default function ExpenseModal({
       setAmount('');
       setItemName('');
       setCategory('Groceries');
-      setExpenseDate(getTodayISO());
+      setExpenseDate(defaultDate || getTodayISO());
       setPaidBy(currentUser.user_id);
       setPaymentMethod('Cash');
       setIsRecurring(false);
     }
-  }, [open, editingExpense, currentUser.user_id]);
+  }, [open, editingExpense, currentUser.user_id, defaultDate]);
 
   if (!open) return null;
 

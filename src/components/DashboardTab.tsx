@@ -22,6 +22,9 @@ import {
   BookOpen,
   ChevronDown,
   ChevronUp,
+  CreditCard,
+  Receipt,
+  CalendarRange,
 } from 'lucide-react';
 import {
   CATEGORY_META,
@@ -33,6 +36,7 @@ import type {
   AnalyticsSummary,
   ExpenseWithUser,
   FamilyRecord,
+  PaymentMethodTotal,
   UserRecord,
 } from '@/lib/types';
 import {
@@ -56,7 +60,7 @@ interface DashboardTabProps {
   onChangeWeekDate: (d: string) => void;
   onChangeMonth: (m: string) => void;
   onChangeYear: (y: number) => void;
-  onQuickAdd: () => void;
+  onQuickAdd: (dateOverride?: string) => void;
   onEditExpense: (expense: ExpenseWithUser) => void;
   onDeleteExpense: (expense: ExpenseWithUser) => void;
   onFilterByMember: (userId: string) => void;
@@ -78,6 +82,49 @@ function shiftMonth(monthKey: string, deltaMonths: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
+function PaymentMixBlock({
+  items,
+  currency,
+  title = 'Payment Channels',
+}: {
+  items: PaymentMethodTotal[];
+  currency: string;
+  title?: string;
+}) {
+  return (
+    <div>
+      <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-3">
+        <CreditCard className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+        {title}
+      </div>
+      {items.length === 0 ? (
+        <p className="text-xs text-slate-400">No payments logged in this period.</p>
+      ) : (
+        <div className="space-y-2.5">
+          {items.map((pm) => (
+            <div key={pm.method} className="space-y-1">
+              <div className="flex items-center justify-between text-xs gap-2">
+                <span className="text-slate-600 dark:text-slate-300 font-medium truncate">
+                  {pm.method} ({pm.count})
+                </span>
+                <span className="font-bold text-slate-900 dark:text-white tabular-nums shrink-0">
+                  {formatCurrency(pm.total, currency)} ({pm.percentage.toFixed(0)}%)
+                </span>
+              </div>
+              <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-teal-500 to-gold-400"
+                  style={{ width: `${pm.percentage}%` }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function DashboardTab({
   summary,
   family,
@@ -95,7 +142,7 @@ export default function DashboardTab({
   onDeleteExpense,
   onFilterByMember,
 }: DashboardTabProps) {
-  const [period, setPeriod] = useState<PeriodTab>('monthly');
+  const [period, setPeriod] = useState<PeriodTab>('daily');
   const [showGuide, setShowGuide] = useState(false);
 
   const currency = family.currency;
@@ -110,6 +157,11 @@ export default function DashboardTab({
     );
   }
 
+  function jumpToDay(dateIso: string) {
+    onChangeDate(dateIso);
+    setPeriod('daily');
+  }
+
   const budgetBarColor =
     monthly.status === 'over_budget'
       ? 'from-rose-500 to-rose-400'
@@ -120,9 +172,61 @@ export default function DashboardTab({
   const weekDiff = weekly.total - weekly.previousWeekTotal;
   const dayDiff = daily.total - daily.previousDayTotal;
 
+  // Dynamic Hero headline & metrics synchronized to active period!
+  const heroHeading =
+    period === 'daily'
+      ? {
+          badge: `Daily Focus • ${formatDisplayDate(daily.date)}`,
+          primaryValue: formatCurrency(daily.total, currency),
+          secondaryText: `${daily.count} ${
+            daily.count === 1 ? 'transaction' : 'transactions'
+          } logged on this date (${daily.shareOfMonthBudgetPct.toFixed(1)}% of monthly budget)`,
+          subtitle: `Every panel below — categories, family members, payment channels, and itemized receipts — is live-synced to ${formatDisplayDate(
+            daily.date
+          )} (Month ${monthly.month}).`,
+          ctaLabel: `Add for ${daily.date.slice(5)}`,
+          ctaDate: daily.date,
+        }
+      : period === 'weekly'
+      ? {
+          badge: `Weekly Focus • ${formatDisplayDate(weekly.start)} – ${formatDisplayDate(
+            weekly.end
+          )}`,
+          primaryValue: formatCurrency(weekly.total, currency),
+          secondaryText: `Monday to Sunday • ${weekly.count} entries • Avg ${formatCurrency(
+            weekly.dailyAverage,
+            currency
+          )}/day`,
+          subtitle:
+            'Synchronized weekly analysis across all 7 days (Mon–Sun) with category split, family member totals, and day-by-day itemized receipts.',
+          ctaLabel: 'Log Expense',
+          ctaDate: undefined,
+        }
+      : period === 'monthly'
+      ? {
+          badge: `Monthly Focus • ${monthly.month}`,
+          primaryValue: formatCurrency(monthly.total, currency),
+          secondaryText: `spent of ${formatCurrency(monthly.budget, currency)} monthly budget`,
+          subtitle:
+            'Complete monthly budget command center combining daily calendar activity, 30-day trend, cumulative budget pace, categories, and members.',
+          ctaLabel: 'Log Expense',
+          ctaDate: undefined,
+        }
+      : {
+          badge: `Annual Focus • Year ${yearly.year}`,
+          primaryValue: formatCurrency(yearly.total, currency),
+          secondaryText: `${yearly.count} total entries • Avg ${formatCurrency(
+            yearly.monthlyAverage,
+            currency
+          )}/month`,
+          subtitle: `Full 12-month financial comparison for ${yearly.year} against your household monthly budget limit with category, member, and variance tables.`,
+          ctaLabel: 'Log Expense',
+          ctaDate: undefined,
+        };
+
   return (
     <div className="space-y-6">
-      {/* 1. LUXURY EXECUTIVE HERO WEALTH COMMAND CARD */}
+      {/* 1. DYNAMIC SYNCHRONIZED LUXURY HERO COMMAND CARD */}
       <div className="luxury-hero text-white rounded-3xl p-6 sm:p-8 shadow-xl shadow-slate-900/20 border border-teal-800/40 relative overflow-hidden">
         <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-gold-400/10 blur-3xl pointer-events-none" />
         <div className="absolute -bottom-24 left-1/3 w-72 h-72 rounded-full bg-teal-400/15 blur-3xl pointer-events-none" />
@@ -133,25 +237,25 @@ export default function DashboardTab({
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-widest text-gold-300 bg-gold-400/15 border border-gold-400/30 px-3 py-1 rounded-full">
                   <Crown className="w-3.5 h-3.5" />
-                  {family.family_name} • Private Ledger
+                  {family.family_name}
                 </span>
-                <span className="text-xs text-teal-200/80 font-medium">
-                  Active Month: {monthly.month} ({currency})
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-200 bg-white/10 px-3 py-1 rounded-full">
+                  <CalendarRange className="w-3.5 h-3.5" />
+                  {heroHeading.badge}
                 </span>
               </div>
 
               <div className="mt-4 flex items-baseline gap-3 flex-wrap">
                 <span className="text-3xl sm:text-5xl font-extrabold tracking-tight tabular-nums">
-                  {formatCurrency(monthly.total, currency)}
+                  {heroHeading.primaryValue}
                 </span>
-                <span className="text-sm text-teal-100/75 font-medium tabular-nums">
-                  spent of {formatCurrency(monthly.budget, currency)} monthly budget
+                <span className="text-sm text-teal-100/80 font-medium tabular-nums">
+                  {heroHeading.secondaryText}
                 </span>
               </div>
 
               <p className="mt-2 text-xs text-slate-300 max-w-2xl leading-relaxed">
-                Complete live summary of your household finances — combining daily cash, card,
-                bank transfer, and automated recurring monthly bills into one real-time balance.
+                {heroHeading.subtitle}
               </p>
             </div>
 
@@ -159,233 +263,331 @@ export default function DashboardTab({
               {monthly.status === 'over_budget' ? (
                 <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-rose-500/20 text-rose-200 border border-rose-400/30 text-xs font-bold">
                   <AlertTriangle className="w-4 h-4" />
-                  Over by {formatCurrency(Math.abs(monthly.remaining), currency)}
+                  {monthly.month}: Over by {formatCurrency(Math.abs(monthly.remaining), currency)}
                 </div>
               ) : monthly.status === 'warning' ? (
                 <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-amber-500/20 text-amber-200 border border-amber-400/30 text-xs font-bold">
                   <AlertTriangle className="w-4 h-4" />
-                  {formatCurrency(monthly.remaining, currency)} left ({monthly.percentUsed.toFixed(0)}%)
+                  {monthly.month}: {formatCurrency(monthly.remaining, currency)} left
                 </div>
               ) : (
                 <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-emerald-500/20 text-emerald-200 border border-emerald-400/30 text-xs font-bold">
                   <CheckCircle2 className="w-4 h-4" />
-                  {formatCurrency(monthly.remaining, currency)} remaining
+                  {monthly.month}: {formatCurrency(monthly.remaining, currency)} remaining
                 </div>
               )}
 
               <button
                 type="button"
-                onClick={onQuickAdd}
+                onClick={() => onQuickAdd(heroHeading.ctaDate)}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-2xl bg-gradient-to-r from-gold-500 to-gold-400 hover:from-gold-400 hover:to-gold-300 text-slate-950 font-extrabold text-xs shadow-lg shadow-gold-500/25 transition"
               >
                 <Plus className="w-4 h-4" />
-                Log Expense
+                {heroHeading.ctaLabel}
               </button>
             </div>
           </div>
 
-          {/* Luxury Progress Bar */}
+          {/* Synced Monthly Budget Progress Bar (Always visible for context) */}
           <div>
-            <div className="h-3 rounded-full bg-white/10 overflow-hidden p-0.5">
+            <div className="flex items-center justify-between text-[11px] text-teal-100/80 mb-1.5">
+              <span>
+                Synced Month Budget ({monthly.month}):{' '}
+                <strong className="text-white tabular-nums">
+                  {formatCurrency(monthly.total, currency)} /{' '}
+                  {formatCurrency(monthly.budget, currency)}
+                </strong>
+              </span>
+              <span className="font-bold text-gold-300 tabular-nums">
+                {monthly.percentUsed.toFixed(1)}% used
+              </span>
+            </div>
+            <div className="h-2.5 rounded-full bg-white/10 overflow-hidden p-0.5">
               <div
-                className={`h-full rounded-full bg-gradient-to-r ${budgetBarColor} transition-all duration-700`}
+                className={`h-full rounded-full bg-gradient-to-r ${budgetBarColor} transition-all duration-500`}
                 style={{ width: `${Math.min(100, monthly.percentUsed)}%` }}
               />
             </div>
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
-              <span>
-                <strong className="text-white tabular-nums">
-                  {monthly.percentUsed.toFixed(1)}%
-                </strong>{' '}
-                of monthly limit utilized • {monthly.count} transactions logged in {monthly.month}
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-gold-300 font-semibold">
-                <Repeat className="w-3.5 h-3.5" />
-                {summary.recurringCount} automated recurring bills (
-                {formatCurrency(summary.recurringMonthlyTotal, currency)}/mo)
-              </span>
-            </div>
           </div>
 
-          {/* 4 Executive Sub-Metrics inside Hero (with clear explanations) */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-white/10">
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
-              <div className="text-[11px] font-semibold text-teal-200/80">
-                Safe Daily Allowance
+          {/* Dynamic 4-Metric Bar synchronized to the active view! */}
+          {period === 'daily' && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-white/10">
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  vs Previous Day
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 flex items-center gap-1">
+                  {dayDiff <= 0 ? (
+                    <TrendingDown className="w-4 h-4 text-emerald-400" />
+                  ) : (
+                    <TrendingUp className="w-4 h-4 text-amber-400" />
+                  )}
+                  <span className={dayDiff <= 0 ? 'text-emerald-300' : 'text-amber-300'}>
+                    {dayDiff >= 0 ? '+' : '-'}
+                    {formatCurrency(Math.abs(dayDiff), currency)}
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  Prev day total: {formatCurrency(daily.previousDayTotal, currency)}
+                </div>
               </div>
-              <div className="text-lg font-extrabold tabular-nums mt-1 text-gold-300">
-                {monthly.safeDailySpend > 0
-                  ? formatCurrency(monthly.safeDailySpend, currency)
-                  : formatCurrency(0, currency)}
+
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  Largest Purchase Today
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 text-gold-300 truncate">
+                  {daily.highestItem
+                    ? formatCurrency(daily.highestItem.amount, currency)
+                    : formatCurrency(0, currency)}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5 truncate">
+                  {daily.highestItem ? daily.highestItem.item_name : 'No items on this day'}
+                </div>
               </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">
-                {monthly.daysRemaining > 0
-                  ? `Per day for remaining ${monthly.daysRemaining} days`
-                  : 'Period completed'}
+
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  Average Per Entry
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 text-white">
+                  {formatCurrency(daily.averageItem, currency)}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  Across {daily.count} {daily.count === 1 ? 'purchase' : 'purchases'}
+                </div>
+              </div>
+
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  Safe Daily Budget Pace
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 text-white">
+                  {formatCurrency(monthly.safeDailySpend || monthly.dailyAverage, currency)}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  Monthly avg: {formatCurrency(monthly.dailyAverage, currency)}/day
+                </div>
               </div>
             </div>
+          )}
 
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
-              <div className="text-[11px] font-semibold text-teal-200/80">
-                Daily Average ({monthly.month})
+          {period === 'weekly' && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-white/10">
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  vs Previous Week
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 flex items-center gap-1">
+                  {weekDiff <= 0 ? (
+                    <TrendingDown className="w-4 h-4 text-emerald-400" />
+                  ) : (
+                    <TrendingUp className="w-4 h-4 text-amber-400" />
+                  )}
+                  <span className={weekDiff <= 0 ? 'text-emerald-300' : 'text-amber-300'}>
+                    {weekly.changePct > 0 ? '+' : ''}
+                    {weekly.changePct.toFixed(1)}%
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  Prev week: {formatCurrency(weekly.previousWeekTotal, currency)}
+                </div>
               </div>
-              <div className="text-lg font-extrabold tabular-nums mt-1 text-white">
-                {formatCurrency(monthly.dailyAverage, currency)}
+
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  Daily Average (Mon–Sun)
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 text-gold-300">
+                  {formatCurrency(weekly.dailyAverage, currency)}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  Total divided across 7 days
+                </div>
               </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">
-                Projected month-end: {formatCurrency(monthly.projectedMonthTotal, currency)}
+
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  Highest Spending Day
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 text-white truncate">
+                  {weekly.highestDay
+                    ? `${weekly.highestDay.label.slice(0, 3)} (${formatCurrency(
+                        weekly.highestDay.total,
+                        currency
+                      )})`
+                    : '—'}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  {weekly.highestDay ? formatDisplayDate(weekly.highestDay.date) : 'No entries'}
+                </div>
+              </div>
+
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  Top Weekly Category
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 text-white truncate">
+                  {weekly.byCategory[0]?.category || '—'}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  {weekly.byCategory[0]
+                    ? `${formatCurrency(weekly.byCategory[0].total, currency)} (${weekly.byCategory[0].percentage.toFixed(0)}%)`
+                    : '0 entries'}
+                </div>
               </div>
             </div>
+          )}
 
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
-              <div className="text-[11px] font-semibold text-teal-200/80">
-                vs Previous Month
+          {period === 'monthly' && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-white/10">
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  Safe Daily Allowance
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 text-gold-300">
+                  {formatCurrency(monthly.safeDailySpend, currency)}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  {monthly.daysRemaining > 0
+                    ? `For remaining ${monthly.daysRemaining} days`
+                    : 'Month completed'}
+                </div>
               </div>
-              <div className="text-lg font-extrabold tabular-nums mt-1 flex items-center gap-1">
-                {monthly.monthOverMonthChangePct <= 0 ? (
-                  <TrendingDown className="w-4 h-4 text-emerald-400" />
-                ) : (
-                  <TrendingUp className="w-4 h-4 text-amber-400" />
-                )}
-                <span
-                  className={
-                    monthly.monthOverMonthChangePct <= 0
-                      ? 'text-emerald-300'
-                      : 'text-amber-300'
-                  }
+
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  Daily Average ({monthly.month})
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 text-white">
+                  {formatCurrency(monthly.dailyAverage, currency)}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  Projected end: {formatCurrency(monthly.projectedMonthTotal, currency)}
+                </div>
+              </div>
+
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  vs Previous Month
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 flex items-center gap-1">
+                  {monthly.monthOverMonthChangePct <= 0 ? (
+                    <TrendingDown className="w-4 h-4 text-emerald-400" />
+                  ) : (
+                    <TrendingUp className="w-4 h-4 text-amber-400" />
+                  )}
+                  <span
+                    className={
+                      monthly.monthOverMonthChangePct <= 0
+                        ? 'text-emerald-300'
+                        : 'text-amber-300'
+                    }
+                  >
+                    {monthly.monthOverMonthChangePct > 0 ? '+' : ''}
+                    {monthly.monthOverMonthChangePct.toFixed(1)}%
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  Prev month: {formatCurrency(monthly.previousMonthTotal, currency)}
+                </div>
+              </div>
+
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  Recurring Fixed Bills
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 text-white">
+                  {formatCurrency(summary.recurringMonthlyTotal, currency)}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  {summary.recurringCount} auto-logged bills / month
+                </div>
+              </div>
+            </div>
+          )}
+
+          {period === 'yearly' && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-white/10">
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  Monthly Average ({yearly.year})
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 text-gold-300">
+                  {formatCurrency(yearly.monthlyAverage, currency)}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  Target: {formatCurrency(yearly.monthlyBudget, currency)}/mo
+                </div>
+              </div>
+
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  Annual Budget Variance
+                </div>
+                <div
+                  className={`text-lg font-extrabold tabular-nums mt-1 ${
+                    yearly.annualSavings >= 0 ? 'text-emerald-300' : 'text-rose-300'
+                  }`}
                 >
-                  {monthly.monthOverMonthChangePct > 0 ? '+' : ''}
-                  {monthly.monthOverMonthChangePct.toFixed(1)}%
-                </span>
+                  {yearly.annualSavings >= 0 ? '+' : ''}
+                  {formatCurrency(yearly.annualSavings, currency)}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  {yearly.annualSavings >= 0 ? 'Under annual budget' : 'Over annual budget'}
+                </div>
               </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">
-                Prev month: {formatCurrency(monthly.previousMonthTotal, currency)}
-              </div>
-            </div>
 
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
-              <div className="text-[11px] font-semibold text-teal-200/80">
-                All-Time Ledger Total
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  Previous Year ({yearly.year - 1})
+                </div>
+                <div className="text-lg font-extrabold tabular-nums mt-1 text-white">
+                  {formatCurrency(yearly.previousYearTotal, currency)}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  Full calendar comparison
+                </div>
               </div>
-              <div className="text-lg font-extrabold tabular-nums mt-1 text-white">
-                {formatCurrency(allTime.total, currency)}
-              </div>
-              <div className="text-[10px] text-slate-400 mt-0.5">
-                {allTime.count} entries ({allTime.earliestDate?.slice(0, 7) || '—'} →{' '}
-                {allTime.latestDate?.slice(0, 7) || '—'})
+
+              <div className="bg-white/5 border border-white/10 rounded-2xl p-3.5">
+                <div className="text-[11px] font-semibold text-teal-200/80">
+                  Peak / Lowest Month
+                </div>
+                <div className="text-sm font-extrabold tabular-nums mt-1 text-white">
+                  {yearly.highestMonth
+                    ? `${yearly.highestMonth.month}: ${formatCurrency(
+                        yearly.highestMonth.total,
+                        currency
+                      )}`
+                    : '—'}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  Low:{' '}
+                  {yearly.lowestMonth
+                    ? `${yearly.lowestMonth.month} (${formatCurrency(
+                        yearly.lowestMonth.total,
+                        currency
+                      )})`
+                    : '—'}
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
 
-      {/* 2. SMART EXECUTIVE INSIGHTS & EXPLANATIONS */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-gold-500" />
-            <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
-              Complete Financial Summary & Smart Insights
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowGuide((v) => !v)}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-700 dark:text-teal-400 hover:underline"
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            {showGuide ? 'Hide Dashboard Guide' : 'How Every Metric Works'}
-            {showGuide ? (
-              <ChevronUp className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5" />
-            )}
-          </button>
-        </div>
-
-        {/* Collapsible Plain-Language Explanation Guide */}
-        {showGuide && (
-          <div className="luxury-card p-5 border-gold-300/70 dark:border-gold-600/30 bg-gold-50/50 dark:bg-gold-950/10">
-            <div className="flex items-center gap-2 mb-3">
-              <Info className="w-4 h-4 text-gold-600 dark:text-gold-400" />
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-gold-700 dark:text-gold-300">
-                Metric Guide — Har Section Ki Tafseel
-              </h3>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800">
-                <div className="font-bold text-slate-900 dark:text-white mb-1">
-                  1. Daily & Weekly Views
-                </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Use the Previous / Next date arrows to inspect any individual day or any
-                  Monday–Sunday week across your entire 2-year history.
-                </p>
-              </div>
-              <div className="p-3 rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800">
-                <div className="font-bold text-slate-900 dark:text-white mb-1">
-                  2. Safe Daily Allowance
-                </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Divides your remaining monthly budget by the days left in the month so your
-                  family knows the exact daily spending limit to stay under budget.
-                </p>
-              </div>
-              <div className="p-3 rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800">
-                <div className="font-bold text-slate-900 dark:text-white mb-1">
-                  3. Recurring Monthly Bills
-                </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Fixed bills like Rent, Wi-Fi, and School Tuition marked as Recurring are
-                  automatically logged every month without manual re-entry.
-                </p>
-              </div>
-              <div className="p-3 rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800">
-                <div className="font-bold text-slate-900 dark:text-white mb-1">
-                  4. Time-to-Time Trends
-                </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                  Click any point on the 30-Day Trend chart or any month in the Yearly Table to
-                  jump directly to that exact day or month&apos;s itemized spending.
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {insights.map((ins) => {
-            const toneStyles =
-              ins.tone === 'positive'
-                ? 'border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/50 dark:bg-emerald-950/25 text-emerald-900 dark:text-emerald-200'
-                : ins.tone === 'warning'
-                ? 'border-amber-200/80 dark:border-amber-900/70 bg-amber-50/50 dark:bg-amber-950/25 text-amber-900 dark:text-amber-200'
-                : ins.tone === 'danger'
-                ? 'border-rose-200/80 dark:border-rose-900/70 bg-rose-50/50 dark:bg-rose-950/25 text-rose-900 dark:text-rose-200'
-                : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0e1525] text-slate-900 dark:text-slate-100';
-
-            return (
-              <div key={ins.id} className={`rounded-2xl border p-4 ${toneStyles}`}>
-                <div className="text-xs font-extrabold">{ins.title}</div>
-                <p className="text-[11px] opacity-85 mt-1 leading-relaxed">
-                  {ins.description}
-                </p>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 3. FOUR INTERACTIVE PERIOD SUMMARY CARDS */}
+      {/* 2. FOUR SYNCHRONIZED PERIOD CARDS (CLICK TO SWITCH) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {[
           {
             key: 'daily' as PeriodTab,
-            label: 'Daily Summary',
+            label: 'Day-by-Day View',
             sub: formatDisplayDate(daily.date),
             value: formatCurrency(daily.total, currency),
             meta: `${daily.count} ${daily.count === 1 ? 'item' : 'items'}`,
-            explain: 'Click for day-by-day breakdown',
+            explain: '14-day ribbon, categories & receipts',
           },
           {
             key: 'weekly' as PeriodTab,
@@ -393,7 +595,7 @@ export default function DashboardTab({
             sub: `${weekly.start.slice(5)} → ${weekly.end.slice(5)}`,
             value: formatCurrency(weekly.total, currency),
             meta: `Avg ${formatCurrency(weekly.dailyAverage, currency)}/day`,
-            explain: 'Click for Mon–Sun chart',
+            explain: 'Mon–Sun chart & daily grouped list',
           },
           {
             key: 'monthly' as PeriodTab,
@@ -401,7 +603,7 @@ export default function DashboardTab({
             sub: monthly.month,
             value: formatCurrency(monthly.total, currency),
             meta: `${monthly.percentUsed.toFixed(0)}% of budget`,
-            explain: 'Categories, pace & members',
+            explain: 'Calendar grid, 30d trend & members',
           },
           {
             key: 'yearly' as PeriodTab,
@@ -409,7 +611,7 @@ export default function DashboardTab({
             sub: `Avg ${formatCurrency(yearly.monthlyAverage, currency)}/mo`,
             value: formatCurrency(yearly.total, currency),
             meta: `${yearly.count} entries`,
-            explain: '12-month full-year comparison',
+            explain: '12-month chart & variance table',
           },
         ].map((card) => {
           const active = period === card.key;
@@ -460,15 +662,15 @@ export default function DashboardTab({
         })}
       </div>
 
-      {/* 4. TIME-TO-TIME PERIOD SWITCHER & STEPPING CONTROLS */}
+      {/* 3. SYNCHRONIZED PERIOD BAR + TIME STEPPERS */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="inline-flex p-1 bg-white dark:bg-[#0e1525] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm">
           {(
             [
-              { id: 'daily', label: 'Daily View' },
+              { id: 'daily', label: 'Day-by-Day' },
               { id: 'weekly', label: 'Weekly (Mon–Sun)' },
-              { id: 'monthly', label: 'Monthly View' },
-              { id: 'yearly', label: 'Yearly View' },
+              { id: 'monthly', label: 'Monthly' },
+              { id: 'yearly', label: 'Yearly' },
             ] as { id: PeriodTab; label: string }[]
           ).map((t) => (
             <button
@@ -486,10 +688,9 @@ export default function DashboardTab({
           ))}
         </div>
 
-        {/* Rich Time-to-Time Navigation Controls */}
         <div className="flex items-center gap-2 flex-wrap">
           {period === 'daily' && (
-            <div className="flex items-center gap-1 bg-white dark:bg-[#0e1525] border border-slate-200 dark:border-slate-800 rounded-xl p-1">
+            <div className="flex items-center gap-1 bg-white dark:bg-[#0e1525] border border-slate-200 dark:border-slate-800 rounded-xl p-1 shadow-sm">
               <button
                 type="button"
                 onClick={() => onChangeDate(shiftDate(selectedDate, -1))}
@@ -525,7 +726,7 @@ export default function DashboardTab({
           )}
 
           {period === 'weekly' && (
-            <div className="flex items-center gap-1 bg-white dark:bg-[#0e1525] border border-slate-200 dark:border-slate-800 rounded-xl p-1">
+            <div className="flex items-center gap-1 bg-white dark:bg-[#0e1525] border border-slate-200 dark:border-slate-800 rounded-xl p-1 shadow-sm">
               <button
                 type="button"
                 onClick={() => onChangeWeekDate(shiftDate(selectedWeekDate, -7))}
@@ -556,7 +757,7 @@ export default function DashboardTab({
           )}
 
           {period === 'monthly' && (
-            <div className="flex items-center gap-1 bg-white dark:bg-[#0e1525] border border-slate-200 dark:border-slate-800 rounded-xl p-1">
+            <div className="flex items-center gap-1 bg-white dark:bg-[#0e1525] border border-slate-200 dark:border-slate-800 rounded-xl p-1 shadow-sm">
               <button
                 type="button"
                 onClick={() => onChangeMonth(shiftMonth(selectedMonth, -1))}
@@ -595,7 +796,7 @@ export default function DashboardTab({
           )}
 
           {period === 'yearly' && (
-            <div className="flex items-center gap-1 bg-white dark:bg-[#0e1525] border border-slate-200 dark:border-slate-800 rounded-xl p-1">
+            <div className="flex items-center gap-1 bg-white dark:bg-[#0e1525] border border-slate-200 dark:border-slate-800 rounded-xl p-1 shadow-sm">
               <button
                 type="button"
                 onClick={() => onChangeYear(selectedYear - 1)}
@@ -620,230 +821,472 @@ export default function DashboardTab({
         </div>
       </div>
 
-      {/* 5A. DAILY VIEW */}
+      {/* ================================================================= */}
+      {/* 4A. FULL DETAILED DAY-BY-DAY VIEW (EVERYTHING UPDATES IN SYNC!)   */}
+      {/* ================================================================= */}
       {period === 'daily' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <div className="lg:col-span-2 luxury-card p-5 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <div className="space-y-5">
+          {/* Interactive 14-Day Horizontal Date Ribbon */}
+          <div className="luxury-card p-4">
+            <div className="flex items-center justify-between mb-3 px-1">
               <div>
-                <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-                  Daily Ledger — {formatDisplayDate(daily.date)}
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                  Interactive Day-by-Day Strip
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Spent{' '}
-                  <strong className="text-teal-700 dark:text-teal-400 tabular-nums">
-                    {formatCurrency(daily.total, currency)}
-                  </strong>{' '}
-                  across {daily.count} {daily.count === 1 ? 'entry' : 'entries'} (
-                  {dayDiff <= 0 ? '↓' : '↑'}{' '}
-                  {formatCurrency(Math.abs(dayDiff), currency)} vs previous day).
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Click any date below — Hero totals, Category Chart, Members, Payment Channels, and Receipts update instantly together
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={onQuickAdd}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold transition"
-              >
-                <Plus className="w-4 h-4" />
-                Add Expense
-              </button>
+              <div className="hidden sm:flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => onChangeDate(shiftDate(selectedDate, -7))}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950 text-slate-600 dark:text-slate-300"
+                >
+                  ← 7 Days
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeDate(shiftDate(selectedDate, 7))}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950 text-slate-600 dark:text-slate-300"
+                >
+                  +7 Days →
+                </button>
+              </div>
             </div>
 
-            {daily.items.length === 0 ? (
-              <div className="py-12 text-center border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
-                <Wallet className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
-                <p className="text-sm font-bold text-slate-600 dark:text-slate-300">
-                  No expenses logged on {formatDisplayDate(daily.date)}
-                </p>
-                <p className="text-xs text-slate-400 mt-1">
-                  Use the Previous/Next Day arrows above to inspect surrounding dates, or add a new purchase.
-                </p>
+            <div className="grid grid-cols-7 lg:grid-cols-[repeat(14,minmax(0,1fr))] gap-1.5 overflow-x-auto pb-1">
+              {daily.dayStrip.map((d) => (
+                <button
+                  key={d.date}
+                  type="button"
+                  onClick={() => onChangeDate(d.date)}
+                  className={`flex flex-col items-center justify-between p-2 rounded-2xl border text-center transition-all min-w-[66px] ${
+                    d.isSelected
+                      ? 'bg-gradient-to-b from-teal-700 to-teal-900 text-white border-gold-400/70 shadow-md scale-[1.03]'
+                      : d.total > 0
+                      ? 'bg-slate-50 dark:bg-slate-800/70 border-slate-200/80 dark:border-slate-700 hover:border-teal-400 text-slate-800 dark:text-slate-100'
+                      : 'bg-white dark:bg-slate-900/40 border-slate-100 dark:border-slate-800/80 hover:border-slate-300 text-slate-400'
+                  }`}
+                >
+                  <span
+                    className={`text-[10px] font-bold uppercase ${
+                      d.isSelected ? 'text-gold-300' : 'text-slate-400'
+                    }`}
+                  >
+                    {d.isToday ? 'Today' : d.weekdayShort}
+                  </span>
+                  <span className="text-sm font-extrabold leading-tight mt-0.5 tabular-nums">
+                    {d.dayNum}
+                  </span>
+                  <span
+                    className={`text-[9px] font-medium ${
+                      d.isSelected ? 'text-teal-200' : 'text-slate-400'
+                    }`}
+                  >
+                    {d.monthShort}
+                  </span>
+                  <span
+                    className={`mt-1.5 text-[10px] font-bold tabular-nums truncate w-full px-1 py-0.5 rounded-md ${
+                      d.isSelected
+                        ? 'bg-white/15 text-white'
+                        : d.total > 0
+                        ? 'bg-teal-50 dark:bg-teal-950/70 text-teal-700 dark:text-teal-300'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    {d.total > 0
+                      ? d.total >= 1000
+                        ? `${(d.total / 1000).toFixed(1)}k`
+                        : `${d.total}`
+                      : '—'}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Daily Itemized Receipts + Live Category / Member / Payment Panels */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            {/* Full Itemized Receipts for Selected Day */}
+            <div className="lg:col-span-2 luxury-card p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Receipt className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                    <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                      Detailed Purchases — {formatDisplayDate(daily.date)}
+                    </h3>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Total{' '}
+                    <strong className="text-teal-700 dark:text-teal-400 tabular-nums">
+                      {formatCurrency(daily.total, currency)}
+                    </strong>{' '}
+                    across {daily.count} {daily.count === 1 ? 'item' : 'items'} •{' '}
+                    {dayDiff <= 0 ? '↓' : '↑'}{' '}
+                    {formatCurrency(Math.abs(dayDiff), currency)} vs previous day
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onQuickAdd(daily.date)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold transition"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add for {daily.date.slice(5)}
+                </button>
               </div>
-            ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                {daily.items.map((exp) => {
-                  const meta = CATEGORY_META[exp.category] || CATEGORY_META.Other;
+
+              {daily.items.length === 0 ? (
+                <div className="py-12 text-center border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
+                  <Wallet className="w-8 h-8 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
+                  <p className="text-sm font-bold text-slate-600 dark:text-slate-300">
+                    No expenses recorded on {formatDisplayDate(daily.date)}
+                  </p>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Click any highlighted date in the 14-day strip above or log a new expense for this date.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {daily.items.map((exp) => {
+                    const meta = CATEGORY_META[exp.category] || CATEGORY_META.Other;
+                    const pctOfDay =
+                      daily.total > 0 ? ((exp.amount / daily.total) * 100).toFixed(0) : '0';
+                    return (
+                      <div
+                        key={exp.expense_id}
+                        className="py-4 flex items-center justify-between gap-3"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className="w-10 h-10 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0 shadow-sm"
+                            style={{ backgroundColor: exp.paid_by_color }}
+                            title={`Paid by ${exp.paid_by_name}`}
+                          >
+                            {exp.paid_by_name.slice(0, 1).toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                                {exp.item_name}
+                              </span>
+                              {exp.is_recurring === 1 && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300">
+                                  <Repeat className="w-2.5 h-2.5" />
+                                  Recurring
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 mt-1 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${meta.bg} ${meta.text}`}
+                              >
+                                {exp.category}
+                              </span>
+                              <span>Paid by {exp.paid_by_name}</span>
+                              <span>•</span>
+                              <span>{exp.payment_method}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-3 shrink-0">
+                          <div className="text-right">
+                            <div className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
+                              {formatCurrency(exp.amount, currency)}
+                            </div>
+                            <div className="text-[10px] text-slate-400 tabular-nums">
+                              {pctOfDay}% of day
+                            </div>
+                          </div>
+                          {canEdit(exp) && (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => onEditExpense(exp)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-teal-700 dark:hover:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950"
+                                title="Edit"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onDeleteExpense(exp)}
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950"
+                                title="Delete"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Right Column: Who Paid Today + Payment Channels Today */}
+            <div className="space-y-5">
+              <div className="luxury-card p-5">
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white mb-1">
+                  Who Paid on {formatDisplayDate(daily.date)}?
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+                  Member spending synced to this exact day
+                </p>
+                <MemberBreakdownList
+                  members={daily.byMember}
+                  currency={currency}
+                  onSelectMember={onFilterByMember}
+                />
+              </div>
+
+              <div className="luxury-card p-5">
+                <PaymentMixBlock
+                  items={daily.byPaymentMethod}
+                  currency={currency}
+                  title={`Payment Mix (${daily.date.slice(5)})`}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Daily Category Chart + Rolling 30-Day Context */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="luxury-card p-5 sm:p-6">
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white mb-1">
+                Category Breakdown — {formatDisplayDate(daily.date)}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+                Exact category share for the selected date
+              </p>
+              <CategoryPieChart
+                data={daily.byCategory}
+                currency={currency}
+                totalLabel={daily.date.slice(5)}
+                totalAmount={daily.total}
+              />
+            </div>
+
+            <div className="luxury-card p-5 sm:p-6">
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white mb-1">
+                30-Day Rolling Context (Up to {formatDisplayDate(daily.date)})
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+                Click any date peak on the curve to jump straight to that day
+              </p>
+              <SpendingTrendAreaChart
+                data={recent30DaysTrend}
+                currency={currency}
+                onSelectDate={(d) => onChangeDate(d)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* 4B. FULL DETAILED WEEKLY VIEW (MON–SUN)                           */}
+      {/* ================================================================= */}
+      {period === 'weekly' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div className="lg:col-span-2 luxury-card p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                    Monday to Sunday Spending Chart
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Click any weekday bar (Mon–Sun) to open that exact day&apos;s full breakdown
+                  </p>
+                </div>
+                <div
+                  className={`text-xs font-bold px-3 py-1 rounded-full tabular-nums ${
+                    weekDiff <= 0
+                      ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
+                  }`}
+                >
+                  {weekDiff <= 0 ? '↓' : '↑'}{' '}
+                  {formatCurrency(Math.abs(weekDiff), currency)} vs prev week
+                </div>
+              </div>
+              <WeeklyBarChart
+                days={weekly.days}
+                currency={currency}
+                onSelectDate={(d) => jumpToDay(d)}
+              />
+            </div>
+
+            <div className="luxury-card p-5 sm:p-6 space-y-5">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white mb-1">
+                  Weekly Member Breakdown
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+                  Who spent how much during this week
+                </p>
+                <MemberBreakdownList
+                  members={weekly.byMember}
+                  currency={currency}
+                  onSelectMember={onFilterByMember}
+                />
+              </div>
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+                <PaymentMixBlock
+                  items={weekly.byPaymentMethod}
+                  currency={currency}
+                  title="Weekly Payment Channels"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="luxury-card p-5 sm:p-6">
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white mb-1">
+                Weekly Category Distribution
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+                Category totals from {formatDisplayDate(weekly.start)} to{' '}
+                {formatDisplayDate(weekly.end)}
+              </p>
+              <CategoryPieChart
+                data={weekly.byCategory}
+                currency={currency}
+                totalLabel="Week"
+                totalAmount={weekly.total}
+              />
+            </div>
+
+            {/* Day-by-Day Grouped Mon–Sun Ledger */}
+            <div className="luxury-card p-5 sm:p-6">
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white mb-1">
+                Day-by-Day Weekly Breakdown ({weekly.count} entries)
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+                Click any day header to open its full daily view
+              </p>
+              <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
+                {weekly.days.map((day) => {
+                  const dayEntries = weekly.items.filter(
+                    (e) => e.expense_date === day.date
+                  );
                   return (
                     <div
-                      key={exp.expense_id}
-                      className="py-3.5 flex items-center justify-between gap-3"
+                      key={day.date}
+                      className="rounded-2xl border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div
-                          className="w-9 h-9 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0 shadow-sm"
-                          style={{ backgroundColor: exp.paid_by_color }}
-                        >
-                          {exp.paid_by_name.slice(0, 1).toUpperCase()}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                              {exp.item_name}
-                            </span>
-                            {exp.is_recurring === 1 && (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300">
-                                <Repeat className="w-2.5 h-2.5" />
-                                Recurring
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-center gap-2 mt-0.5 text-xs text-slate-500 dark:text-slate-400 flex-wrap">
-                            <span
-                              className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${meta.bg} ${meta.text}`}
-                            >
-                              {exp.category}
-                            </span>
-                            <span>{exp.paid_by_name}</span>
-                            <span>•</span>
-                            <span>{exp.payment_method}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
-                          {formatCurrency(exp.amount, currency)}
+                      <button
+                        type="button"
+                        onClick={() => jumpToDay(day.date)}
+                        className="w-full flex items-center justify-between text-xs font-bold text-slate-900 dark:text-white hover:text-teal-700 dark:hover:text-teal-400 transition"
+                      >
+                        <span>
+                          {day.label}{' '}
+                          <span className="font-normal text-slate-400">
+                            ({day.date})
+                          </span>
                         </span>
-                        {canEdit(exp) && (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => onEditExpense(exp)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-teal-700 dark:hover:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950"
-                              title="Edit"
+                        <span className="tabular-nums text-teal-700 dark:text-teal-400">
+                          {formatCurrency(day.total, currency)} ({day.count})
+                        </span>
+                      </button>
+                      {dayEntries.length > 0 && (
+                        <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/70 space-y-1.5">
+                          {dayEntries.map((item) => (
+                            <div
+                              key={item.expense_id}
+                              className="flex items-center justify-between text-[11px] gap-2"
                             >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteExpense(exp)}
-                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950"
-                              title="Delete"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
+                              <span className="text-slate-600 dark:text-slate-300 truncate">
+                                {item.item_name}{' '}
+                                <span className="text-slate-400">
+                                  • {item.paid_by_name}
+                                </span>
+                              </span>
+                              <span className="font-bold text-slate-800 dark:text-slate-100 tabular-nums shrink-0">
+                                {formatCurrency(item.amount, currency)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
               </div>
-            )}
-          </div>
-
-          <div className="luxury-card p-5 sm:p-6">
-            <h3 className="text-sm font-extrabold text-slate-900 dark:text-white mb-1">
-              Day&apos;s Category Mix
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-              How {formatDisplayDate(daily.date)} spending was distributed
-            </p>
-            {daily.byCategory.length === 0 ? (
-              <p className="text-xs text-slate-400 py-8 text-center">
-                Select a date with transactions to inspect its category split.
-              </p>
-            ) : (
-              <div className="space-y-3">
-                {daily.byCategory.map((c) => (
-                  <div key={c.category}>
-                    <div className="flex items-center justify-between text-xs mb-1">
-                      <span className="font-semibold text-slate-700 dark:text-slate-200">
-                        {c.category}
-                      </span>
-                      <span className="font-bold text-slate-900 dark:text-white tabular-nums">
-                        {formatCurrency(c.total, currency)} ({c.percentage.toFixed(0)}%)
-                      </span>
-                    </div>
-                    <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className="h-full rounded-full"
-                        style={{ width: `${c.percentage}%`, backgroundColor: c.color }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+            </div>
           </div>
         </div>
       )}
 
-      {/* 5B. WEEKLY VIEW (MON-SUN) */}
-      {period === 'weekly' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <div className="lg:col-span-2 luxury-card p-5 sm:p-6">
+      {/* ================================================================= */}
+      {/* 4C. FULL DETAILED MONTHLY VIEW (CALENDAR HEATMAP + TRENDS)        */}
+      {/* ================================================================= */}
+      {period === 'monthly' && (
+        <div className="space-y-5">
+          {/* Interactive Day-by-Day Monthly Calendar Activity Grid */}
+          <div className="luxury-card p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <div>
                 <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-                  Monday to Sunday Spending Activity
+                  {monthly.month} Day-by-Day Calendar Spending Grid
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Total:{' '}
-                  <strong className="text-slate-900 dark:text-white tabular-nums">
-                    {formatCurrency(weekly.total, currency)}
-                  </strong>{' '}
-                  • Daily average:{' '}
-                  <strong className="text-teal-700 dark:text-teal-400 tabular-nums">
-                    {formatCurrency(weekly.dailyAverage, currency)}/day
-                  </strong>
+                  Every calendar day of {monthly.month} at a glance — click any day tile to open its full Day-by-Day breakdown
                 </p>
               </div>
-              <div
-                className={`text-xs font-bold px-3 py-1 rounded-full tabular-nums ${
-                  weekDiff <= 0
-                    ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-amber-50 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'
-                }`}
-              >
-                {weekDiff <= 0 ? '↓' : '↑'}{' '}
-                {formatCurrency(Math.abs(weekDiff), currency)} vs prev week
-              </div>
+              <span className="text-[11px] font-bold text-teal-700 dark:text-teal-400">
+                {monthly.count} transactions this month
+              </span>
             </div>
-            <WeeklyBarChart days={weekly.days} currency={currency} />
-          </div>
 
-          <div className="luxury-card p-5 sm:p-6">
-            <h3 className="text-base font-extrabold text-slate-900 dark:text-white mb-1">
-              Week&apos;s Transactions ({weekly.count})
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-              Every purchase logged from Monday through Sunday
-            </p>
-            {weekly.items.length === 0 ? (
-              <p className="text-xs text-slate-400 py-8 text-center">
-                No expenses logged in this week.
-              </p>
-            ) : (
-              <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
-                {weekly.items.map((exp) => (
-                  <div
-                    key={exp.expense_id}
-                    className="flex items-center justify-between gap-2 text-xs pb-2.5 border-b border-slate-100 dark:border-slate-800 last:border-0"
+            <div className="grid grid-cols-4 sm:grid-cols-7 lg:grid-cols-10 gap-2">
+              {monthly.dailyTimeline.map((d) => {
+                const isSelected = d.date === selectedDate;
+                const intensity =
+                  d.total >= 20000
+                    ? 'bg-teal-700/15 dark:bg-teal-500/25 border-teal-500/50'
+                    : d.total >= 5000
+                    ? 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
+                    : d.total > 0
+                    ? 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700'
+                    : 'bg-white dark:bg-slate-900/30 border-slate-100 dark:border-slate-800/70 opacity-65';
+
+                return (
+                  <button
+                    key={d.date}
+                    type="button"
+                    onClick={() => jumpToDay(d.date)}
+                    className={`p-2.5 rounded-2xl border text-left transition hover:scale-[1.03] hover:border-gold-400 ${
+                      isSelected ? 'ring-2 ring-gold-400 border-gold-400' : ''
+                    } ${intensity}`}
                   >
-                    <div className="min-w-0">
-                      <div className="font-bold text-slate-800 dark:text-slate-100 truncate">
-                        {exp.item_name}
-                      </div>
-                      <div className="text-[11px] text-slate-400">
-                        {formatDisplayDate(exp.expense_date)} • {exp.paid_by_name}
-                      </div>
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="font-extrabold text-slate-800 dark:text-white">
+                        {d.day}
+                      </span>
+                      <span className="text-slate-400">{d.weekdayShort}</span>
                     </div>
-                    <span className="font-extrabold text-slate-900 dark:text-white tabular-nums shrink-0">
-                      {formatCurrency(exp.amount, currency)}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+                    <div className="mt-1.5 text-[11px] font-extrabold text-teal-800 dark:text-teal-300 tabular-nums truncate">
+                      {d.total > 0 ? formatCurrency(d.total, currency) : '—'}
+                    </div>
+                    <div className="text-[9px] text-slate-400">
+                      {d.count > 0 ? `${d.count} ${d.count === 1 ? 'item' : 'items'}` : 'No spend'}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
 
-      {/* 5C. MONTHLY VIEW (COMPREHENSIVE SUMMARY + TIME-TO-TIME TREND) */}
-      {period === 'monthly' && (
-        <div className="space-y-5">
-          {/* 30-Day Time-to-Time Spending Trend & Cumulative Budget Pace */}
+          {/* 30-Day Trend & Cumulative Budget Pace */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             <div className="luxury-card p-5 sm:p-6">
               <div className="mb-4">
@@ -851,16 +1294,13 @@ export default function DashboardTab({
                   30-Day Time-to-Time Spending Trend
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Day-by-day activity over the past 30 days — click any peak to inspect that exact day
+                  Click any day on the chart to inspect that exact date
                 </p>
               </div>
               <SpendingTrendAreaChart
                 data={recent30DaysTrend}
                 currency={currency}
-                onSelectDate={(d) => {
-                  onChangeDate(d);
-                  setPeriod('daily');
-                }}
+                onSelectDate={(d) => jumpToDay(d)}
               />
             </div>
 
@@ -870,7 +1310,7 @@ export default function DashboardTab({
                   {monthly.month} Cumulative Spend vs Budget Limit
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Tracks how your running total builds from Day 1 against your{' '}
+                  Running cumulative total from Day 1 against your{' '}
                   {formatCurrency(monthly.budget, currency)} cap
                 </p>
               </div>
@@ -890,7 +1330,7 @@ export default function DashboardTab({
                   Category Spending Breakdown ({monthly.month})
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Exact rupee share and transaction count across all household departments
+                  Exact rupee share and transaction count across all 8 departments
                 </p>
               </div>
               <CategoryPieChart
@@ -901,122 +1341,46 @@ export default function DashboardTab({
               />
             </div>
 
-            <div className="luxury-card p-5 sm:p-6">
-              <div className="mb-4">
-                <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+            <div className="luxury-card p-5 sm:p-6 space-y-6">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900 dark:text-white mb-1">
                   Who Spent How Much?
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Click any family member to filter all their entries
+                <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+                  Click any family member to filter their expenses
                 </p>
+                <MemberBreakdownList
+                  members={monthly.byMember}
+                  currency={currency}
+                  onSelectMember={onFilterByMember}
+                />
               </div>
-              <MemberBreakdownList
-                members={monthly.byMember}
-                currency={currency}
-                onSelectMember={onFilterByMember}
-              />
 
-              {monthly.byPaymentMethod.length > 0 && (
-                <div className="mt-6 pt-4 border-t border-slate-100 dark:border-slate-800">
-                  <div className="text-xs font-extrabold text-slate-800 dark:text-slate-200 mb-3">
-                    Payment Channels Explained
-                  </div>
-                  <div className="space-y-2.5">
-                    {monthly.byPaymentMethod.map((pm) => (
-                      <div key={pm.method} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-slate-600 dark:text-slate-300 font-medium">
-                            {pm.method} ({pm.count})
-                          </span>
-                          <span className="font-bold text-slate-900 dark:text-white tabular-nums">
-                            {formatCurrency(pm.total, currency)} ({pm.percentage.toFixed(0)}%)
-                          </span>
-                        </div>
-                        <div className="h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-teal-500"
-                            style={{ width: `${pm.percentage}%` }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+                <PaymentMixBlock
+                  items={monthly.byPaymentMethod}
+                  currency={currency}
+                  title="Monthly Payment Channels"
+                />
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* 5D. YEARLY VIEW (2-YEAR SUPPORT + MONTH-BY-MONTH TABLE) */}
+      {/* ================================================================= */}
+      {/* 4D. FULL DETAILED YEARLY VIEW                                     */}
+      {/* ================================================================= */}
       {period === 'yearly' && (
         <div className="space-y-5">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="luxury-card p-4 sm:p-5">
-              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                Total {yearly.year} Spend
-              </div>
-              <div className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white mt-1 tabular-nums">
-                {formatCurrency(yearly.total, currency)}
-              </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">
-                {yearly.previousYearTotal > 0
-                  ? `${yearly.year - 1}: ${formatCurrency(yearly.previousYearTotal, currency)}`
-                  : `${yearly.count} logged entries`}
-              </div>
-            </div>
-
-            <div className="luxury-card p-4 sm:p-5">
-              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                Monthly Average
-              </div>
-              <div className="text-xl sm:text-2xl font-extrabold text-teal-700 dark:text-teal-400 mt-1 tabular-nums">
-                {formatCurrency(yearly.monthlyAverage, currency)}
-              </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">
-                Target limit: {formatCurrency(yearly.monthlyBudget, currency)}/mo
-              </div>
-            </div>
-
-            <div className="luxury-card p-4 sm:p-5">
-              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                Annual Budget Variance
-              </div>
-              <div
-                className={`text-xl sm:text-2xl font-extrabold mt-1 tabular-nums ${
-                  yearly.annualSavings >= 0
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-rose-600 dark:text-rose-400'
-                }`}
-              >
-                {yearly.annualSavings >= 0 ? '+' : ''}
-                {formatCurrency(yearly.annualSavings, currency)}
-              </div>
-              <div className="text-[11px] text-slate-400 mt-0.5">
-                {yearly.annualSavings >= 0 ? 'Saved under annual budget' : 'Over annual budget'}
-              </div>
-            </div>
-
-            <div className="luxury-card p-4 sm:p-5">
-              <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                Peak vs Lowest Month
-              </div>
-              <div className="text-sm font-extrabold text-slate-900 dark:text-white mt-1.5 tabular-nums">
-                High: {yearly.highestMonth ? `${yearly.highestMonth.month} (${formatCurrency(yearly.highestMonth.total, currency)})` : '—'}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                Low: {yearly.lowestMonth ? `${yearly.lowestMonth.month} (${formatCurrency(yearly.lowestMonth.total, currency)})` : '—'}
-              </div>
-            </div>
-          </div>
-
           <div className="luxury-card p-5 sm:p-6">
             <div className="mb-4">
               <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
                 {yearly.year} Month-by-Month Financial Comparison
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Full calendar year household spending vs monthly budget cap (use arrows above to compare {yearly.year - 1} vs {yearly.year})
+                Full calendar year spending vs monthly budget limit (use arrows above to compare{' '}
+                {yearly.year - 1} vs {yearly.year})
               </p>
             </div>
             <YearlyBarChart
@@ -1026,17 +1390,55 @@ export default function DashboardTab({
             />
           </div>
 
-          {/* Complete Month-by-Month Summary Table */}
-          <div className="luxury-card overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <div className="lg:col-span-2 luxury-card p-5 sm:p-6">
+              <h3 className="text-base font-extrabold text-slate-900 dark:text-white mb-1">
+                {yearly.year} Annual Category Distribution
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+                Full-year breakdown across all 8 categories
+              </p>
+              <CategoryPieChart
+                data={yearly.byCategory}
+                currency={currency}
+                totalLabel={String(yearly.year)}
+                totalAmount={yearly.total}
+              />
+            </div>
+
+            <div className="luxury-card p-5 sm:p-6 space-y-6">
               <div>
-                <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                  {yearly.year} Complete Monthly Ledger Summary
-                </h4>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Click any month to jump directly into its detailed breakdown
+                <h3 className="text-base font-extrabold text-slate-900 dark:text-white mb-1">
+                  {yearly.year} Member Contributions
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+                  Total contributed by each family member in {yearly.year}
                 </p>
+                <MemberBreakdownList
+                  members={yearly.byMember}
+                  currency={currency}
+                  onSelectMember={onFilterByMember}
+                />
               </div>
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800">
+                <PaymentMixBlock
+                  items={yearly.byPaymentMethod}
+                  currency={currency}
+                  title={`${yearly.year} Payment Channels`}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Complete 12-Month Summary Table */}
+          <div className="luxury-card overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+              <h4 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                {yearly.year} Complete Monthly Ledger Summary
+              </h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Click any month row to jump straight into that month&apos;s detailed calendar and charts
+              </p>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
@@ -1085,7 +1487,10 @@ export default function DashboardTab({
                         >
                           {m.total === 0
                             ? '—'
-                            : `${m.variance >= 0 ? '+' : ''}${formatCurrency(m.variance, currency)}`}
+                            : `${m.variance >= 0 ? '+' : ''}${formatCurrency(
+                                m.variance,
+                                currency
+                              )}`}
                         </td>
                         <td className="py-3 px-5 text-right">
                           {m.total === 0 ? (
@@ -1110,6 +1515,102 @@ export default function DashboardTab({
         </div>
       )}
 
+      {/* 5. SMART INSIGHTS + PLAIN-LANGUAGE GUIDE */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-gold-500" />
+            <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+              Smart Financial Insights ({monthly.month})
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowGuide((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-700 dark:text-teal-400 hover:underline"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            {showGuide ? 'Hide Explanation Guide' : 'Har Section Ki Explanation'}
+            {showGuide ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </button>
+        </div>
+
+        {showGuide && (
+          <div className="luxury-card p-5 border-gold-300/70 dark:border-gold-600/30 bg-gold-50/50 dark:bg-gold-950/10">
+            <div className="flex items-center gap-2 mb-3">
+              <Info className="w-4 h-4 text-gold-600 dark:text-gold-400" />
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-gold-700 dark:text-gold-300">
+                Complete Dashboard Guide
+              </h3>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="p-3 rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800">
+                <div className="font-bold text-slate-900 dark:text-white mb-1">
+                  1. Synchronized Day-by-Day
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Selecting any date in the 14-day strip or date picker updates the Hero Banner,
+                  Category Chart, Members, Payment Mix, Weekly/Monthly context, and Receipts together.
+                </p>
+              </div>
+              <div className="p-3 rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800">
+                <div className="font-bold text-slate-900 dark:text-white mb-1">
+                  2. Weekly Mon–Sun Drilldown
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Click any weekday bar on the Mon–Sun chart or any day header in the grouped list
+                  to immediately jump to that day&apos;s itemized expenses.
+                </p>
+              </div>
+              <div className="p-3 rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800">
+                <div className="font-bold text-slate-900 dark:text-white mb-1">
+                  3. Monthly Calendar & Pace
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  The Monthly Calendar highlights high-spend days across Days 1–31, while the
+                  Cumulative Pace chart tracks your running total against your monthly budget cap.
+                </p>
+              </div>
+              <div className="p-3 rounded-2xl bg-white/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800">
+                <div className="font-bold text-slate-900 dark:text-white mb-1">
+                  4. Recurring & Export Backup
+                </div>
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Recurring monthly bills auto-log every month, and you can download Monthly,
+                  Yearly, or Filtered spreadsheets as CSV or Excel (.xls) anytime.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {insights.map((ins) => {
+            const toneStyles =
+              ins.tone === 'positive'
+                ? 'border-emerald-200/80 dark:border-emerald-900/70 bg-emerald-50/50 dark:bg-emerald-950/25 text-emerald-900 dark:text-emerald-200'
+                : ins.tone === 'warning'
+                ? 'border-amber-200/80 dark:border-amber-900/70 bg-amber-50/50 dark:bg-amber-950/25 text-amber-900 dark:text-amber-200'
+                : ins.tone === 'danger'
+                ? 'border-rose-200/80 dark:border-rose-900/70 bg-rose-50/50 dark:bg-rose-950/25 text-rose-900 dark:text-rose-200'
+                : 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0e1525] text-slate-900 dark:text-slate-100';
+
+            return (
+              <div key={ins.id} className={`rounded-2xl border p-4 ${toneStyles}`}>
+                <div className="text-xs font-extrabold">{ins.title}</div>
+                <p className="text-[11px] opacity-85 mt-1 leading-relaxed">
+                  {ins.description}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       {/* 6. ALL-TIME EXECUTIVE FOOTER STRIP */}
       <div className="luxury-card p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 text-xs">
         <div className="flex items-center gap-2.5">
@@ -1118,10 +1619,11 @@ export default function DashboardTab({
           </div>
           <div>
             <div className="font-extrabold text-slate-900 dark:text-white">
-              Complete Archive Summary ({allTime.count} total records)
+              Complete Archive Summary ({allTime.count} total records •{' '}
+              {formatCurrency(allTime.total, currency)})
             </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
-              Date span: {allTime.earliestDate ? formatDisplayDate(allTime.earliestDate) : '—'} to{' '}
+              History: {allTime.earliestDate ? formatDisplayDate(allTime.earliestDate) : '—'} →{' '}
               {allTime.latestDate ? formatDisplayDate(allTime.latestDate) : '—'} • Avg ticket:{' '}
               {formatCurrency(allTime.averageTransaction, currency)}
             </div>
