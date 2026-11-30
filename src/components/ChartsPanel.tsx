@@ -1,0 +1,314 @@
+'use client';
+
+import React from 'react';
+import {
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+  Tooltip,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  ReferenceLine,
+} from 'recharts';
+import { formatCurrency } from '@/lib/constants';
+import type { CategoryTotal, MemberTotal } from '@/lib/types';
+import { useTheme } from './ThemeProvider';
+
+function useChartTheme() {
+  const { theme } = useTheme();
+  const isDark = theme === 'dark';
+  return {
+    isDark,
+    gridStroke: isDark ? '#1e293b' : '#e2e8f0',
+    tickFill: isDark ? '#94a3b8' : '#64748b',
+    cursorFill: isDark ? '#1e293b' : '#f1f5f9',
+    tooltipStyle: {
+      borderRadius: '12px',
+      border: isDark ? '1px solid #334155' : '1px solid #e2e8f0',
+      backgroundColor: isDark ? '#0f172a' : '#ffffff',
+      color: isDark ? '#f1f5f9' : '#0f172a',
+      fontSize: '12px',
+      boxShadow: '0 10px 25px -5px rgb(0 0 0 / 0.25)',
+    },
+    tooltipItemStyle: {
+      color: isDark ? '#f1f5f9' : '#0f172a',
+    },
+  };
+}
+
+export function CategoryPieChart({
+  data,
+  currency,
+  totalLabel,
+  totalAmount,
+}: {
+  data: CategoryTotal[];
+  currency: string;
+  totalLabel?: string;
+  totalAmount: number;
+}) {
+  const ct = useChartTheme();
+
+  if (!data || data.length === 0) {
+    return (
+      <div className="h-64 flex flex-col items-center justify-center text-slate-400 dark:text-slate-500 text-sm">
+        No expenses logged for this period yet.
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+      <div className="h-60 relative">
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie
+              data={data}
+              dataKey="total"
+              nameKey="category"
+              cx="50%"
+              cy="50%"
+              innerRadius={58}
+              outerRadius={88}
+              paddingAngle={2}
+              stroke="none"
+            >
+              {data.map((entry) => (
+                <Cell key={entry.category} fill={entry.color} />
+              ))}
+            </Pie>
+            <Tooltip
+              formatter={(value: number) => formatCurrency(value, currency)}
+              contentStyle={ct.tooltipStyle}
+              itemStyle={ct.tooltipItemStyle}
+            />
+          </PieChart>
+        </ResponsiveContainer>
+        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none px-4 text-center">
+          <span className="text-[11px] font-medium text-slate-400">
+            {totalLabel || 'Total'}
+          </span>
+          <span className="text-sm font-extrabold text-slate-900 dark:text-white tabular-nums">
+            {formatCurrency(totalAmount, currency)}
+          </span>
+        </div>
+      </div>
+
+      <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+        {data.map((item) => (
+          <div
+            key={item.category}
+            className="flex items-center justify-between gap-2 text-xs"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: item.color }}
+              />
+              <span className="font-medium text-slate-700 dark:text-slate-200 truncate">
+                {item.category}
+              </span>
+              <span className="text-[11px] text-slate-400">({item.count})</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 tabular-nums">
+              <span className="font-bold text-slate-900 dark:text-white">
+                {formatCurrency(item.total, currency)}
+              </span>
+              <span className="text-[11px] text-slate-400 w-10 text-right">
+                {item.percentage.toFixed(0)}%
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function WeeklyBarChart({
+  days,
+  currency,
+}: {
+  days: { date: string; shortLabel: string; label: string; total: number; count: number }[];
+  currency: string;
+}) {
+  const ct = useChartTheme();
+
+  return (
+    <div className="h-64 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={days} margin={{ top: 10, right: 8, left: -4, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={ct.gridStroke} />
+          <XAxis
+            dataKey="shortLabel"
+            tick={{ fontSize: 12, fill: ct.tickFill }}
+            axisLine={false}
+            tickLine={false}
+          />
+          <YAxis
+            tick={{ fontSize: 11, fill: ct.tickFill }}
+            axisLine={false}
+            tickLine={false}
+            tickFormatter={(v) =>
+              v === 0 ? '0' : v >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`
+            }
+          />
+          <Tooltip
+            cursor={{ fill: ct.cursorFill }}
+            formatter={(value: number) => [formatCurrency(value, currency), 'Spent']}
+            labelFormatter={(_, payload) =>
+              payload?.[0]?.payload
+                ? `${payload[0].payload.label} (${payload[0].payload.date})`
+                : ''
+            }
+            contentStyle={ct.tooltipStyle}
+            itemStyle={ct.tooltipItemStyle}
+          />
+          <Bar dataKey="total" fill="#14b8a6" radius={[8, 8, 0, 0]} maxBarSize={42} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export function YearlyBarChart({
+  months,
+  monthlyBudget,
+  currency,
+}: {
+  months: { label: string; total: number; budget: number; count: number }[];
+  monthlyBudget: number;
+  currency: string;
+}) {
+  const ct = useChartTheme();
+
+  return (
+    <div className="h-72 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={months} margin={{ top: 14, right: 12, left: -4, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={ct.gridStroke} />
+          <XAxis
+            dataKey="label"
+            tick={{ fontSize: 12, fill: ct.tickFill }}
+            axisLine={false}
+            tickLine={false}
+          />
+          <YAxis
+            tick={{ fontSize: 11, fill: ct.tickFill }}
+            axisLine={false}
+            tickLine={false}
+            tickFormatter={(v) =>
+              v === 0 ? '0' : v >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`
+            }
+          />
+          <Tooltip
+            cursor={{ fill: ct.cursorFill }}
+            formatter={(value: number) => [formatCurrency(value, currency), 'Monthly Spend']}
+            contentStyle={ct.tooltipStyle}
+            itemStyle={ct.tooltipItemStyle}
+          />
+          {monthlyBudget > 0 && (
+            <ReferenceLine
+              y={monthlyBudget}
+              stroke="#f43f5e"
+              strokeDasharray="4 4"
+              label={{
+                value: `Budget (${formatCurrency(monthlyBudget, currency)})`,
+                position: 'insideTopRight',
+                fill: '#f43f5e',
+                fontSize: 11,
+                fontWeight: 600,
+              }}
+            />
+          )}
+          <Bar dataKey="total" radius={[6, 6, 0, 0]} maxBarSize={36}>
+            {months.map((m) => (
+              <Cell
+                key={m.label}
+                fill={
+                  monthlyBudget > 0 && m.total > monthlyBudget
+                    ? '#f43f5e'
+                    : '#14b8a6'
+                }
+              />
+            ))}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+export function MemberBreakdownList({
+  members,
+  currency,
+  onSelectMember,
+}: {
+  members: MemberTotal[];
+  currency: string;
+  onSelectMember?: (userId: string) => void;
+}) {
+  if (!members || members.length === 0) {
+    return (
+      <div className="py-8 text-center text-sm text-slate-400">
+        No family members found.
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3.5">
+      {members.map((m) => (
+        <button
+          key={m.user_id}
+          type="button"
+          onClick={() => onSelectMember?.(m.user_id)}
+          className="w-full text-left group"
+        >
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className="w-7 h-7 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0"
+                style={{ backgroundColor: m.avatar_color }}
+              >
+                {m.name.slice(0, 1).toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-bold text-slate-800 dark:text-slate-100 group-hover:text-teal-700 dark:group-hover:text-teal-400 truncate transition">
+                  {m.name}
+                  <span className="ml-1.5 text-[10px] font-semibold uppercase text-slate-400">
+                    {m.role}
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  {m.count} {m.count === 1 ? 'expense' : 'expenses'}
+                </div>
+              </div>
+            </div>
+            <div className="text-right tabular-nums shrink-0">
+              <div className="text-xs font-bold text-slate-900 dark:text-white">
+                {formatCurrency(m.total, currency)}
+              </div>
+              <div className="text-[11px] text-slate-400">
+                {m.percentage.toFixed(0)}%
+              </div>
+            </div>
+          </div>
+          <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+            <div
+              className="h-full rounded-full transition-all duration-500"
+              style={{
+                width: `${Math.min(100, m.percentage)}%`,
+                backgroundColor: m.avatar_color,
+              }}
+            />
+          </div>
+        </button>
+      ))}
+    </div>
+  );
+}
