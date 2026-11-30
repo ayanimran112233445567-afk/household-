@@ -13,11 +13,29 @@
 
   body {
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    background-color: #f8f7f4;
+  }
+
+  html.dark body {
+    background-color: #070b14;
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Luxury surface styling */
+.luxury-card {
+  @apply bg-white dark:bg-[#0e1525] border border-slate-200/80 dark:border-slate-800/90 shadow-sm shadow-slate-200/50 dark:shadow-black/30 rounded-3xl transition-all duration-200;
+}
+
+.luxury-hero {
+  background: linear-gradient(135deg, #07191a 0%, #0b2c2b 45%, #111827 100%);
+}
+
+html.dark .luxury-hero {
+  background: linear-gradient(135deg, #061315 0%, #0b2526 50%, #0d1322 100%);
 }
 
 /* Custom subtle scrollbars */
@@ -40,9 +58,9 @@
 }
 
 html.dark ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #273248;
 }
 
 html.dark ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #3b4b6b;
 }

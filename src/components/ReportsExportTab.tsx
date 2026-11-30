@@ -64,19 +64,19 @@ export default function ReportsExportTab({
   return (
     <div className="space-y-6">
       {/* One-Click Export & Backup Panel */}
-      <div className="bg-slate-900 dark:bg-slate-900 dark:border dark:border-slate-800 text-white rounded-3xl p-6 shadow-lg">
+      <div className="luxury-hero border border-teal-800/40 text-white rounded-3xl p-6 sm:p-7 shadow-xl">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div>
-            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-teal-300 bg-white/10 px-2.5 py-1 rounded-full">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-gold-300 bg-gold-400/15 border border-gold-400/30 px-3 py-1 rounded-full">
               <Download className="w-3.5 h-3.5" />
-              Export & Offline Backup
+              Export & Offline Backup Vault
             </span>
             <h2 className="text-xl font-extrabold mt-2">
               Download Household Financial Datasets
             </h2>
             <p className="text-xs text-slate-300 mt-1 max-w-xl">
-              Export your selected monthly or full-year family expense records ({currency}) to
-              standard CSV or Excel (.xls) spreadsheets for archiving and offline review.
+              Export any selected month or full calendar year ({currency}) into formatted CSV
+              or Microsoft Excel (.xls) spreadsheets for long-term family archiving.
             </p>
           </div>
 

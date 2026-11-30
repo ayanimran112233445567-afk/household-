@@ -152,30 +152,30 @@ export default function AuthScreen({
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-teal-50/40 to-slate-100 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 flex flex-col lg:flex-row transition-colors">
       {/* Left Hero Panel */}
-      <div className="lg:w-[46%] bg-slate-900 dark:bg-slate-950 dark:border-r dark:border-slate-800 text-white p-8 lg:p-14 flex flex-col justify-between relative overflow-hidden">
-        <div className="absolute -top-24 -right-24 w-72 h-72 rounded-full bg-teal-500/20 blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -left-24 w-72 h-72 rounded-full bg-emerald-500/15 blur-3xl pointer-events-none" />
+      <div className="lg:w-[46%] luxury-hero text-white p-8 lg:p-14 flex flex-col justify-between relative overflow-hidden dark:border-r dark:border-slate-800/80">
+        <div className="absolute -top-24 -right-24 w-80 h-80 rounded-full bg-gold-400/15 blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-24 -left-24 w-80 h-80 rounded-full bg-teal-400/15 blur-3xl pointer-events-none" />
 
         <div className="relative z-10">
-          <div className="inline-flex items-center gap-2.5 mb-8">
-            <div className="w-10 h-10 rounded-xl bg-teal-500 flex items-center justify-center shadow-lg shadow-teal-500/25">
+          <div className="inline-flex items-center gap-3 mb-8">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-teal-500 to-teal-700 border border-gold-400/40 flex items-center justify-center shadow-lg shadow-teal-500/25">
               <Home className="w-5 h-5 text-white" />
             </div>
             <div>
-              <span className="text-xl font-bold tracking-tight">HomeLedger</span>
-              <span className="block text-xs text-teal-300 font-medium">
-                Family Home Expense Tracker • PKR (Rs)
+              <span className="text-xl font-extrabold tracking-tight">HomeLedger</span>
+              <span className="block text-[11px] text-gold-300 font-semibold uppercase tracking-wider">
+                Luxury Family Wealth & Expense Suite • PKR
               </span>
             </div>
           </div>
 
           <h1 className="text-3xl lg:text-4xl font-extrabold tracking-tight leading-tight mb-4">
-            One calm, shared space for your household budget.
+            Executive clarity for your household finances.
           </h1>
           <p className="text-slate-300 text-sm lg:text-base leading-relaxed max-w-md mb-8">
-            Log groceries, utility bills, petrol, and daily spending in Pakistani Rupees
-            (Rs) in under 10 seconds. Every family member sees automatic daily, weekly,
-            monthly, and yearly totals.
+            Track daily spending, utility bills, petrol, groceries, and recurring monthly
+            commitments in Pakistani Rupees (Rs) with complete Daily, Weekly, Monthly, Yearly,
+            and 2-Year time-to-time analytics.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -478,21 +478,28 @@ export default function AuthScreen({
                 <button
                   type="button"
                   onClick={() => handleDemoLogin('demo@homeledger.app')}
-                  className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950 hover:text-teal-800 dark:hover:text-teal-300 transition"
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950 hover:text-teal-800 dark:hover:text-teal-300 transition font-semibold"
+                >
+                  Imran (Admin)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDemoLogin('omar@homeledger.app')}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950 hover:text-teal-800 dark:hover:text-teal-300 transition font-semibold"
                 >
                   Amina (Admin)
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleDemoLogin('omar@homeledger.app')}
-                  className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950 hover:text-teal-800 dark:hover:text-teal-300 transition"
+                  onClick={() => handleDemoLogin('zara@homeledger.app')}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950 hover:text-teal-800 dark:hover:text-teal-300 transition font-semibold"
                 >
                   Omar (Member)
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleDemoLogin('zara@homeledger.app')}
-                  className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950 hover:text-teal-800 dark:hover:text-teal-300 transition"
+                  onClick={() => handleDemoLogin('daughter@homeledger.app')}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950 hover:text-teal-800 dark:hover:text-teal-300 transition font-semibold"
                 >
                   Zara (Member)
                 </button>

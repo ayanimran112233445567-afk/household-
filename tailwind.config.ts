@@ -20,6 +20,16 @@ const config: Config = {
           800: '#115e59',
           900: '#134e4a',
         },
+        gold: {
+          50: '#fdfbf3',
+          100: '#fbf3d5',
+          200: '#f5e2a4',
+          300: '#eccb6d',
+          400: '#e2b23f',
+          500: '#d49a24',
+          600: '#b6791b',
+          700: '#915919',
+        },
       },
       fontFamily: {
         sans: ['var(--font-plus-jakarta)', 'system-ui', '-apple-system', 'sans-serif'],

@@ -10,6 +10,8 @@ const DATA_DIR = process.env.VERCEL
   : path.join(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'family-expenses.sqlite');
 
+const DEMO_DATA_VERSION = 'v3-luxury-pkr-2yr';
+
 type GlobalWithDb = typeof globalThis & {
   __homeLedgerSqlPromise?: Promise<SqlJsStatic>;
   __homeLedgerDbPromise?: Promise<Database>;
@@ -62,6 +64,11 @@ async function getSqlJs(): Promise<SqlJsStatic> {
 function initializeSchema(db: Database) {
   db.run(`
     PRAGMA foreign_keys = ON;
+
+    CREATE TABLE IF NOT EXISTS app_meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
 
     CREATE TABLE IF NOT EXISTS families (
       family_id TEXT PRIMARY KEY,
@@ -119,17 +126,32 @@ function initializeSchema(db: Database) {
   `);
 }
 
-function insertDemoExpenses(db: Database, familyId: string, adminId: string, spouseId: string, siblingId: string) {
+function insertRichPakistaniDemoExpenses(
+  db: Database,
+  familyId: string,
+  adminId: string,
+  spouseId: string,
+  sonId: string,
+  daughterId: string
+) {
   const now = new Date();
   const nowIso = now.toISOString();
-  const year = now.getFullYear();
-  const month = now.getMonth();
-  const today = now.getDate();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth(); // 0..11
+  const todayIso = getTodayISO();
 
   const fmtDate = (y: number, m0: number, d: number) => {
     const maxDay = new Date(y, m0 + 1, 0).getDate();
     const safeDay = Math.max(1, Math.min(d, maxDay));
     return `${y}-${String(m0 + 1).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
+  };
+
+  const daysAgo = (n: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() - n);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
+      d.getDate()
+    ).padStart(2, '0')}`;
   };
 
   type SeedExpense = {
@@ -144,183 +166,361 @@ function insertDemoExpenses(db: Database, familyId: string, adminId: string, spo
 
   const seeds: SeedExpense[] = [];
 
-  // Recurring monthly Pakistani household bills
-  const startMonth = Math.max(0, month - 5);
+  // 1. Automated Recurring Monthly Bills (starting Jan of previous year so all 24 months auto-populate!)
+  const prevYear = currentYear - 1;
   seeds.push(
     {
       userId: adminId,
-      item: 'Monthly House Rent',
+      item: 'Monthly House Rent (DHA / Model Town)',
       category: 'Utilities/Bills',
-      amount: 45000,
+      amount: 55000,
       method: 'Bank Transfer/Mobile Wallet',
-      date: fmtDate(year, startMonth, 1),
+      date: fmtDate(prevYear, 0, 1),
       recurring: true,
     },
     {
       userId: spouseId,
-      item: 'Fiber Internet & Wi-Fi',
+      item: 'StormFiber Internet & Home Wi-Fi',
       category: 'Utilities/Bills',
-      amount: 4500,
+      amount: 4800,
       method: 'Bank Transfer/Mobile Wallet',
-      date: fmtDate(year, startMonth, 5),
+      date: fmtDate(prevYear, 0, 4),
       recurring: true,
     },
     {
       userId: adminId,
-      item: 'School Tuition Fee',
+      item: 'School & Academy Tuition Fee',
       category: 'Education',
-      amount: 18000,
+      amount: 22000,
       method: 'Bank Transfer/Mobile Wallet',
-      date: fmtDate(year, startMonth, 8),
+      date: fmtDate(prevYear, 0, 7),
+      recurring: true,
+    },
+    {
+      userId: spouseId,
+      item: 'Household Staff & Security Maintenance',
+      category: 'Other',
+      amount: 16000,
+      method: 'Cash',
+      date: fmtDate(prevYear, 0, 10),
       recurring: true,
     }
   );
 
-  // Historical expenses for earlier months in the current year
-  for (let m = 0; m < month; m++) {
+  // 2. Full Previous Year (12 Months) + Current Year Months before current month
+  // Gives complete time-to-time history across 2 calendar years!
+  const addMonthlyHistory = (y: number, m0: number, isSummer: boolean) => {
+    const wave = ((y * 12 + m0) % 4) * 950;
+    const summerElecBoost = isSummer ? 11500 : 0;
+
     seeds.push(
       {
-        userId: adminId,
-        item: 'Monthly Rashan & Supermarket Groceries',
+        userId: spouseId,
+        item: 'Imtiaz / Metro Monthly Rashan & Atta',
         category: 'Groceries',
-        amount: 24500 + (m % 3) * 2500,
+        amount: 22500 + wave,
         method: 'Card',
-        date: fmtDate(year, m, 6),
-      },
-      {
-        userId: spouseId,
-        item: 'Electricity (WAPDA/LESCO) & Gas Bill',
-        category: 'Utilities/Bills',
-        amount: 16500 + (m % 4) * 2200,
-        method: 'Bank Transfer/Mobile Wallet',
-        date: fmtDate(year, m, 12),
-      },
-      {
-        userId: spouseId,
-        item: 'Petrol & Bike/Car Fuel',
-        category: 'Transport/Fuel',
-        amount: 9500 + (m % 2) * 1800,
-        method: 'Card',
-        date: fmtDate(year, m, 15),
-      },
-      {
-        userId: siblingId,
-        item: 'Family Weekend BBQ Dinner',
-        category: 'Food & Dining',
-        amount: 5400 + (m % 3) * 900,
-        method: 'Cash',
-        date: fmtDate(year, m, 19),
+        date: fmtDate(y, m0, 3),
       },
       {
         userId: adminId,
-        item: 'Pharmacy & Medicines',
-        category: 'Healthcare',
-        amount: 3200 + (m % 2) * 1100,
-        method: 'Cash',
-        date: fmtDate(year, m, 22),
+        item: 'LESCO / K-Electric & SNGPL Gas Bill',
+        category: 'Utilities/Bills',
+        amount: 14500 + summerElecBoost + (m0 % 3) * 1400,
+        method: 'Bank Transfer/Mobile Wallet',
+        date: fmtDate(y, m0, 9),
       },
       {
-        userId: siblingId,
-        item: 'Home Supplies & Clothing',
-        category: 'Shopping',
-        amount: 7500 + (m % 4) * 1500,
+        userId: sonId,
+        item: 'PSO Petrol Full Tank & Bike Fuel',
+        category: 'Transport/Fuel',
+        amount: 9200 + (m0 % 3) * 1100,
         method: 'Card',
-        date: fmtDate(year, m, 25),
+        date: fmtDate(y, m0, 12),
+      },
+      {
+        userId: spouseId,
+        item: 'Mid-Month Meat, Chicken & Fresh Produce',
+        category: 'Groceries',
+        amount: 8400 + (m0 % 2) * 1200,
+        method: 'Cash',
+        date: fmtDate(y, m0, 15),
+      },
+      {
+        userId: daughterId,
+        item: 'Family Sunday BBQ & Karahi Dinner',
+        category: 'Food & Dining',
+        amount: 5800 + (m0 % 3) * 850,
+        method: 'Card',
+        date: fmtDate(y, m0, 18),
+      },
+      {
+        userId: adminId,
+        item: 'Pharmacy, Vitamins & Lab Checkup',
+        category: 'Healthcare',
+        amount: 3400 + (m0 % 4) * 900,
+        method: 'Cash',
+        date: fmtDate(y, m0, 21),
+      },
+      {
+        userId: daughterId,
+        item: 'Clothing, Shoes & Home Essentials',
+        category: 'Shopping',
+        amount: 7200 + (m0 % 3) * 2100,
+        method: 'Card',
+        date: fmtDate(y, m0, 24),
+      },
+      {
+        userId: sonId,
+        item: 'University Books, Printouts & Stationery',
+        category: 'Education',
+        amount: 2800 + (m0 % 2) * 950,
+        method: 'Bank Transfer/Mobile Wallet',
+        date: fmtDate(y, m0, 26),
+      },
+      {
+        userId: spouseId,
+        item: 'End-of-Month Bakery, Dairy & Tea Supplies',
+        category: 'Groceries',
+        amount: 4600 + (m0 % 3) * 500,
+        method: 'Cash',
+        date: fmtDate(y, m0, 28),
       }
     );
-  }
-
-  const todayIso = getTodayISO();
-  const daysAgo = (n: number) => {
-    const d = new Date();
-    d.setDate(d.getDate() - n);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
-      d.getDate()
-    ).padStart(2, '0')}`;
   };
 
-  seeds.push(
-    {
-      userId: adminId,
-      item: 'Fresh Sabzi, Fruit & Milk',
-      category: 'Groceries',
-      amount: 3250,
-      method: 'Cash',
-      date: todayIso,
-    },
+  // All 12 months of previous year
+  for (let m = 0; m < 12; m++) {
+    addMonthlyHistory(prevYear, m, m >= 4 && m <= 8);
+  }
+
+  // Earlier months of current year
+  for (let m = 0; m < currentMonth; m++) {
+    addMonthlyHistory(currentYear, m, m >= 4 && m <= 8);
+  }
+
+  // 3. Detailed Day-by-Day Entries Across the Last 21 Days (including Today, This Week, Last Week, Current Month!)
+  const recentDailyCatalog: Omit<SeedExpense, 'date'>[] = [
+    // Day 0 (Today) - 3 entries
     {
       userId: spouseId,
-      item: 'Morning Chai & Bakery Items',
+      item: 'Fresh Milk, Dahi & Breakfast Bakery',
+      category: 'Groceries',
+      amount: 1650,
+      method: 'Cash',
+    },
+    {
+      userId: adminId,
+      item: 'PSO Hi-Octane Petrol Refill',
+      category: 'Transport/Fuel',
+      amount: 4500,
+      method: 'Card',
+    },
+    {
+      userId: daughterId,
+      item: 'Evening Chai, Samosa & Fruit Chaat',
       category: 'Food & Dining',
-      amount: 950,
-      method: 'Cash',
-      date: todayIso,
-    },
-    {
-      userId: siblingId,
-      item: 'Commute & Ride-Hailing',
-      category: 'Transport/Fuel',
-      amount: 1400,
+      amount: 1250,
       method: 'Bank Transfer/Mobile Wallet',
-      date: daysAgo(1),
     },
+    // Day 1 (Yesterday)
     {
-      userId: adminId,
-      item: 'Weekly Supermarket Rashan',
+      userId: spouseId,
+      item: 'Fresh Sabzi & Fruit Mandi Haul',
       category: 'Groceries',
-      amount: 11800,
-      method: 'Card',
-      date: daysAgo(2),
+      amount: 3400,
+      method: 'Cash',
     },
     {
-      userId: spouseId,
-      item: 'Petrol Pump Full Tank',
+      userId: sonId,
+      item: 'Indrive / Careem Office Commute',
       category: 'Transport/Fuel',
-      amount: 8500,
-      method: 'Card',
-      date: daysAgo(3),
+      amount: 1350,
+      method: 'Bank Transfer/Mobile Wallet',
     },
+    // Day 2
     {
       userId: adminId,
-      item: 'Electricity & Gas Utility Bill',
-      category: 'Utilities/Bills',
-      amount: 17400,
-      method: 'Bank Transfer/Mobile Wallet',
-      date: fmtDate(year, month, Math.min(today, 10)),
+      item: 'Metro Cash & Carry Weekly Groceries',
+      category: 'Groceries',
+      amount: 12800,
+      method: 'Card',
     },
     {
-      userId: siblingId,
-      item: 'Books & Stationery',
-      category: 'Education',
-      amount: 4200,
-      method: 'Cash',
-      date: fmtDate(year, month, Math.min(today, 12)),
-    },
-    {
-      userId: spouseId,
-      item: 'Clinic Consultation & Pharmacy',
+      userId: daughterId,
+      item: 'Dental & Pharmacy Prescription',
       category: 'Healthcare',
-      amount: 4800,
+      amount: 3850,
       method: 'Card',
-      date: fmtDate(year, month, Math.min(today, 14)),
+    },
+    // Day 3
+    {
+      userId: sonId,
+      item: 'Family Mutton Karahi & Garlic Naan',
+      category: 'Food & Dining',
+      amount: 6200,
+      method: 'Card',
     },
     {
-      userId: siblingId,
-      item: 'Family Karahi & Naan Night',
-      category: 'Food & Dining',
-      amount: 4600,
+      userId: spouseId,
+      item: 'Fresh Desi Chicken & Mutton',
+      category: 'Groceries',
+      amount: 4900,
       method: 'Cash',
-      date: daysAgo(4),
     },
+    // Day 4
     {
       userId: adminId,
-      item: 'Kitchen Utensils & Household Items',
+      item: 'Electricity (LESCO) & Gas Utility Bill',
+      category: 'Utilities/Bills',
+      amount: 16800,
+      method: 'Bank Transfer/Mobile Wallet',
+    },
+    {
+      userId: daughterId,
+      item: 'Exam Prep Guides & Stationery',
+      category: 'Education',
+      amount: 3200,
+      method: 'Cash',
+    },
+    // Day 5
+    {
+      userId: sonId,
+      item: 'Car Wash & Engine Oil Top-Up',
+      category: 'Transport/Fuel',
+      amount: 3600,
+      method: 'Cash',
+    },
+    {
+      userId: spouseId,
+      item: 'Kitchen Towels, Detergent & Home Care',
       category: 'Shopping',
-      amount: 6400,
+      amount: 4200,
       method: 'Card',
-      date: fmtDate(year, month, Math.min(today, 16)),
-    }
-  );
+    },
+    // Day 6
+    {
+      userId: adminId,
+      item: 'Family Pizza & Desserts Night',
+      category: 'Food & Dining',
+      amount: 4850,
+      method: 'Card',
+    },
+    // Day 7
+    {
+      userId: spouseId,
+      item: 'Weekly Fruit, Eggs & Whole Wheat Atta',
+      category: 'Groceries',
+      amount: 5400,
+      method: 'Cash',
+    },
+    // Day 8
+    {
+      userId: daughterId,
+      item: 'Winter Shawls & Kids Clothing',
+      category: 'Shopping',
+      amount: 8900,
+      method: 'Card',
+    },
+    // Day 9
+    {
+      userId: sonId,
+      item: 'Bike Petrol & Tire Service',
+      category: 'Transport/Fuel',
+      amount: 2400,
+      method: 'Cash',
+    },
+    // Day 10
+    {
+      userId: adminId,
+      item: 'Chughtai Lab Blood Test & Medicines',
+      category: 'Healthcare',
+      amount: 4600,
+      method: 'Bank Transfer/Mobile Wallet',
+    },
+    // Day 11
+    {
+      userId: spouseId,
+      item: 'Cooking Oil, Basmati Rice & Spices',
+      category: 'Groceries',
+      amount: 9600,
+      method: 'Card',
+    },
+    // Day 12
+    {
+      userId: daughterId,
+      item: 'Online Course Subscription & Notes',
+      category: 'Education',
+      amount: 3500,
+      method: 'Card',
+    },
+    // Day 13
+    {
+      userId: sonId,
+      item: 'Sunday Halwa Puri Family Breakfast',
+      category: 'Food & Dining',
+      amount: 2750,
+      method: 'Cash',
+    },
+    // Day 14
+    {
+      userId: adminId,
+      item: 'Mobile Packages (Jazz / Zong Family)',
+      category: 'Utilities/Bills',
+      amount: 3400,
+      method: 'Bank Transfer/Mobile Wallet',
+    },
+    // Day 15
+    {
+      userId: spouseId,
+      item: 'Dry Fruits, Almonds & Honey Jar',
+      category: 'Groceries',
+      amount: 4300,
+      method: 'Cash',
+    },
+    // Day 16
+    {
+      userId: sonId,
+      item: 'Petrol Pump Refill (Highway Trip)',
+      category: 'Transport/Fuel',
+      amount: 5800,
+      method: 'Card',
+    },
+    // Day 18
+    {
+      userId: daughterId,
+      item: 'Home Decor Lamp & Cushion Covers',
+      category: 'Shopping',
+      amount: 5100,
+      method: 'Card',
+    },
+    // Day 20
+    {
+      userId: adminId,
+      item: 'Water Filter Cartridges & Plumber Visit',
+      category: 'Other',
+      amount: 3900,
+      method: 'Cash',
+    },
+  ];
+
+  // Map day offsets cleanly so Today has 3 entries, Day 1..6 have 2 each, Day 7..20 have 1 each
+  const dayOffsets = [
+    0, 0, 0,
+    1, 1,
+    2, 2,
+    3, 3,
+    4, 4,
+    5, 5,
+    6,
+    7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20,
+  ];
+
+  recentDailyCatalog.forEach((entry, idx) => {
+    const offset = dayOffsets[idx] ?? idx;
+    const dIso = offset === 0 ? todayIso : daysAgo(offset);
+    seeds.push({ ...entry, date: dIso });
+  });
 
   for (const s of seeds) {
     const expId = `exp-${crypto.randomUUID()}`;
@@ -350,61 +550,79 @@ function insertDemoExpenses(db: Database, familyId: string, adminId: string, spo
   }
 }
 
-function seedOrMigrateDemoHousehold(db: Database) {
+function seedOrUpgradeDemoHousehold(db: Database) {
   const familyId = 'fam-demo-household';
   const adminId = 'usr-demo-admin';
   const spouseId = 'usr-demo-spouse';
-  const siblingId = 'usr-demo-sibling';
+  const sonId = 'usr-demo-sibling';
+  const daughterId = 'usr-demo-daughter';
 
-  const existingDemo = queryOneSync<{ currency: string; monthly_budget: number }>(
+  const currentMeta = queryOneSync<{ value: string }>(
     db,
-    'SELECT currency, monthly_budget FROM families WHERE family_id = ?',
-    [familyId]
+    `SELECT value FROM app_meta WHERE key = 'demo_version'`
   );
 
-  // If the demo household already exists in old USD format, upgrade it cleanly to PKR
-  if (existingDemo && existingDemo.currency !== 'PKR') {
-    db.run(
-      `UPDATE families SET family_name = ?, monthly_budget = ?, currency = 'PKR' WHERE family_id = ?`,
-      ['The Ashraf Family', DEFAULT_MONTHLY_BUDGET, familyId]
-    );
-    db.run(`DELETE FROM expenses WHERE family_id = ?`, [familyId]);
-    insertDemoExpenses(db, familyId, adminId, spouseId, siblingId);
+  if (currentMeta?.value === DEMO_DATA_VERSION) {
     return;
   }
 
-  // Also switch any other existing family still set to default USD if user just switched app to PKR
-  const existingCount = queryOneSync<{ cnt: number }>(
-    db,
-    'SELECT COUNT(*) as cnt FROM families'
-  );
-  if (existingCount && existingCount.cnt > 0) return;
-
   const nowIso = new Date().toISOString();
-  db.run(
-    `INSERT INTO families (family_id, family_name, monthly_budget, currency, invite_code, created_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-    [familyId, 'The Ashraf Family', DEFAULT_MONTHLY_BUDGET, 'PKR', 'HOME-DEMO26', nowIso]
-  );
-
   const demoPass = hashPassword('demo1234');
-  db.run(
-    `INSERT INTO users (user_id, name, email, password_hash, auth_provider, role, family_id, avatar_color, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [adminId, 'Amina Ashraf', 'demo@homeledger.app', demoPass, 'email', 'Admin', familyId, '#0d9488', nowIso]
-  );
-  db.run(
-    `INSERT INTO users (user_id, name, email, password_hash, auth_provider, role, family_id, avatar_color, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [spouseId, 'Omar Ashraf', 'omar@homeledger.app', demoPass, 'email', 'Member', familyId, '#2563eb', nowIso]
-  );
-  db.run(
-    `INSERT INTO users (user_id, name, email, password_hash, auth_provider, role, family_id, avatar_color, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [siblingId, 'Zara Ashraf', 'zara@homeledger.app', demoPass, 'email', 'Member', familyId, '#7c3aed', nowIso]
+
+  const existingDemo = queryOneSync<{ family_id: string }>(
+    db,
+    'SELECT family_id FROM families WHERE family_id = ?',
+    [familyId]
   );
 
-  insertDemoExpenses(db, familyId, adminId, spouseId, siblingId);
+  if (!existingDemo) {
+    db.run(
+      `INSERT INTO families (family_id, family_name, monthly_budget, currency, invite_code, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [familyId, 'The Ashraf Family', 220000, 'PKR', 'HOME-DEMO26', nowIso]
+    );
+  } else {
+    db.run(
+      `UPDATE families SET family_name = ?, monthly_budget = ?, currency = 'PKR' WHERE family_id = ?`,
+      ['The Ashraf Family', 220000, familyId]
+    );
+  }
+
+  const demoUsers = [
+    { id: adminId, name: 'Imran Ashraf', email: 'demo@homeledger.app', role: 'Admin', color: '#0f766e' },
+    { id: spouseId, name: 'Amina Ashraf', email: 'omar@homeledger.app', role: 'Admin', color: '#b45309' },
+    { id: sonId, name: 'Omar Ashraf', email: 'zara@homeledger.app', role: 'Member', color: '#2563eb' },
+    { id: daughterId, name: 'Zara Ashraf', email: 'daughter@homeledger.app', role: 'Member', color: '#7c3aed' },
+  ];
+
+  for (const u of demoUsers) {
+    const exists = queryOneSync<{ user_id: string }>(
+      db,
+      'SELECT user_id FROM users WHERE user_id = ?',
+      [u.id]
+    );
+    if (!exists) {
+      db.run(
+        `INSERT INTO users (user_id, name, email, password_hash, auth_provider, role, family_id, avatar_color, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [u.id, u.name, u.email, demoPass, 'email', u.role, familyId, u.color, nowIso]
+      );
+    } else {
+      db.run(
+        `UPDATE users SET name = ?, role = ?, avatar_color = ?, family_id = ? WHERE user_id = ?`,
+        [u.name, u.role, u.color, familyId, u.id]
+      );
+    }
+  }
+
+  // Refresh demo household expenses cleanly to the rich 2-year time-to-time dataset
+  db.run('DELETE FROM expenses WHERE family_id = ?', [familyId]);
+  insertRichPakistaniDemoExpenses(db, familyId, adminId, spouseId, sonId, daughterId);
+
+  db.run(
+    `INSERT OR REPLACE INTO app_meta (key, value) VALUES ('demo_version', ?)`,
+    [DEMO_DATA_VERSION]
+  );
 }
 
 export async function getDb(): Promise<Database> {
@@ -420,7 +638,7 @@ export async function getDb(): Promise<Database> {
         db = new SQL.Database();
       }
       initializeSchema(db);
-      seedOrMigrateDemoHousehold(db);
+      seedOrUpgradeDemoHousehold(db);
       persistDb(db);
       return db;
     })();

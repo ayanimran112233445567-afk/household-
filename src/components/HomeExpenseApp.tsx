@@ -280,17 +280,17 @@ export default function HomeExpenseApp({
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex flex-col lg:flex-row pb-20 lg:pb-0 transition-colors">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800 z-30">
-        <div className="p-5 border-b border-slate-100 dark:border-slate-800">
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white dark:bg-[#0b1120] border-r border-slate-200/80 dark:border-slate-800/90 z-30">
+        <div className="p-5 border-b border-slate-100 dark:border-slate-800/80">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center shadow-sm">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-teal-600 to-teal-900 border border-gold-400/40 text-white flex items-center justify-center shadow-md shadow-teal-900/20">
               <Home className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <div className="text-sm font-extrabold text-slate-900 dark:text-white truncate">
                 HomeLedger
               </div>
-              <div className="text-[11px] font-medium text-teal-700 dark:text-teal-400 truncate">
+              <div className="text-[11px] font-semibold text-gold-600 dark:text-gold-400 truncate">
                 {family.family_name}
               </div>
             </div>
@@ -302,7 +302,7 @@ export default function HomeExpenseApp({
               setEditingExpense(null);
               setModalOpen(true);
             }}
-            className="mt-4 w-full py-2.5 px-4 rounded-xl bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md shadow-teal-700/20 transition"
+            className="mt-4 w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-teal-700 to-teal-600 hover:from-teal-600 hover:to-teal-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md shadow-teal-700/25 transition"
           >
             <Plus className="w-4 h-4" />
             Quick Add Expense

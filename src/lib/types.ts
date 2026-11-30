@@ -69,52 +69,94 @@ export interface MemberTotal {
   percentage: number;
 }
 
+export interface ExecutiveInsight {
+  id: string;
+  tone: 'positive' | 'warning' | 'danger' | 'info';
+  title: string;
+  description: string;
+}
+
 export interface AnalyticsSummary {
   daily: {
     date: string;
     total: number;
+    previousDayTotal: number;
     count: number;
     items: ExpenseWithUser[];
+    byCategory: CategoryTotal[];
   };
   weekly: {
     start: string;
     end: string;
     total: number;
     previousWeekTotal: number;
+    dailyAverage: number;
     count: number;
     days: { date: string; label: string; shortLabel: string; total: number; count: number }[];
     items: ExpenseWithUser[];
+    byCategory: CategoryTotal[];
   };
   monthly: {
     month: string; // YYYY-MM
     total: number;
+    previousMonthTotal: number;
+    monthOverMonthChangePct: number;
     budget: number;
     remaining: number;
     percentUsed: number;
+    daysElapsed: number;
+    daysInMonth: number;
+    daysRemaining: number;
+    dailyAverage: number;
+    safeDailySpend: number;
+    projectedMonthTotal: number;
     status: 'on_track' | 'warning' | 'over_budget';
     count: number;
     byCategory: CategoryTotal[];
     byMember: MemberTotal[];
-    byPaymentMethod: { method: string; total: number; count: number }[];
+    byPaymentMethod: { method: string; total: number; count: number; percentage: number }[];
+    dailyTimeline: { day: number; date: string; label: string; total: number; cumulative: number }[];
     items: ExpenseWithUser[];
   };
   yearly: {
     year: number;
     total: number;
+    previousYearTotal: number;
     monthlyAverage: number;
     monthlyBudget: number;
+    annualBudget: number;
+    annualSavings: number;
     count: number;
     highestMonth: { month: string; total: number } | null;
+    lowestMonth: { month: string; total: number } | null;
     months: {
       monthIndex: number;
       monthKey: string;
       label: string;
       total: number;
       budget: number;
+      variance: number;
       count: number;
     }[];
     byCategory: CategoryTotal[];
+    byMember: MemberTotal[];
   };
+  allTime: {
+    total: number;
+    count: number;
+    earliestDate: string | null;
+    latestDate: string | null;
+    averageTransaction: number;
+    topCategory: CategoryTotal | null;
+    topMember: MemberTotal | null;
+  };
+  recent30DaysTrend: {
+    date: string;
+    shortDate: string;
+    total: number;
+    count: number;
+  }[];
+  insights: ExecutiveInsight[];
   recurringCount: number;
   recurringMonthlyTotal: number;
   lastSyncedAt: string;
