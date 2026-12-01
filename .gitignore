@@ -18,7 +18,13 @@
 .DS_Store
 *.pem
 npm-debug.log*
-.env*.local
-.env
 next-env.d.ts
 *.tsbuildinfo
+.env
+.env.local
+.env*.local
+
+# Environment variables & secrets (NEVER push to GitHub)
+.env
+.env.*
+!.env.example

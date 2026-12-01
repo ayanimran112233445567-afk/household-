@@ -1,15 +1,33 @@
 import { firebaseConfig } from './firebase-config';
 
-const BASE_DOC_ROOT = `projects/${firebaseConfig.projectId}/databases/(default)/documents`;
-const REST_BASE = `https://firestore.googleapis.com/v1/${BASE_DOC_ROOT}`;
-const API_KEY_QS = `key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+function getServerFirebaseCreds() {
+  const projectId =
+    process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId || '';
+  const apiKey =
+    process.env.FIREBASE_API_KEY || firebaseConfig.apiKey || '';
+  return { projectId, apiKey };
+}
+
+function getFirestoreEndpoints() {
+  const { projectId, apiKey } = getServerFirebaseCreds();
+  if (!projectId || !apiKey) {
+    throw new Error(
+      'Firebase environment variables are missing. Please configure .env locally or set Environment Variables in Vercel.'
+    );
+  }
+  const baseDocRoot = `projects/${projectId}/databases/(default)/documents`;
+  const restBase = `https://firestore.googleapis.com/v1/${baseDocRoot}`;
+  const apiKeyQs = `key=${encodeURIComponent(apiKey)}`;
+  return { projectId, baseDocRoot, restBase, apiKeyQs };
+}
 
 export class FirebasePermissionError extends Error {
   code = 'FIREBASE_PERMISSION_DENIED';
   constructor(message?: string) {
+    const { projectId } = getServerFirebaseCreds();
     super(
       message ||
-        `Firebase Firestore permission denied on project "${firebaseConfig.projectId}". Please publish the Firestore Rules from firestore.rules in Firebase Console -> Firestore Database -> Rules.`
+        `Firebase Firestore permission denied on project "${projectId || 'unknown'}". Please publish the Firestore Rules from firestore.rules in Firebase Console -> Firestore Database -> Rules.`
     );
     this.name = 'FirebasePermissionError';
   }
@@ -115,9 +133,10 @@ export async function getDocById<T>(
   collection: string,
   docId: string
 ): Promise<T | null> {
-  const url = `${REST_BASE}/${encodeURIComponent(collection)}/${encodeURIComponent(
+  const { restBase, apiKeyQs } = getFirestoreEndpoints();
+  const url = `${restBase}/${encodeURIComponent(collection)}/${encodeURIComponent(
     docId
-  )}?${API_KEY_QS}`;
+  )}?${apiKeyQs}`;
   const res = await fetch(url, { cache: 'no-store' });
   if (res.status === 404) return null;
   if (!res.ok) await handleErrorResponse(res, `GET ${collection}/${docId}`);
@@ -130,9 +149,10 @@ export async function setDoc<T extends object>(
   docId: string,
   data: T
 ): Promise<void> {
-  const url = `${REST_BASE}/${encodeURIComponent(collection)}/${encodeURIComponent(
+  const { restBase, apiKeyQs } = getFirestoreEndpoints();
+  const url = `${restBase}/${encodeURIComponent(collection)}/${encodeURIComponent(
     docId
-  )}?${API_KEY_QS}`;
+  )}?${apiKeyQs}`;
   const res = await fetch(url, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -152,12 +172,13 @@ export async function patchDoc(
   const keys = Object.keys(partialData).filter((k) => partialData[k] !== undefined);
   if (keys.length === 0) return;
 
+  const { restBase, apiKeyQs } = getFirestoreEndpoints();
   const maskParams = keys
     .map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`)
     .join('&');
-  const url = `${REST_BASE}/${encodeURIComponent(collection)}/${encodeURIComponent(
+  const url = `${restBase}/${encodeURIComponent(collection)}/${encodeURIComponent(
     docId
-  )}?${maskParams}&${API_KEY_QS}`;
+  )}?${maskParams}&${apiKeyQs}`;
   const res = await fetch(url, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
@@ -171,9 +192,10 @@ export async function deleteDocById(
   collection: string,
   docId: string
 ): Promise<void> {
-  const url = `${REST_BASE}/${encodeURIComponent(collection)}/${encodeURIComponent(
+  const { restBase, apiKeyQs } = getFirestoreEndpoints();
+  const url = `${restBase}/${encodeURIComponent(collection)}/${encodeURIComponent(
     docId
-  )}?${API_KEY_QS}`;
+  )}?${apiKeyQs}`;
   const res = await fetch(url, { method: 'DELETE', cache: 'no-store' });
   if (res.status === 404) return;
   if (!res.ok) await handleErrorResponse(res, `DELETE ${collection}/${docId}`);
@@ -184,7 +206,8 @@ export async function queryByField<T>(
   field: string,
   value: unknown
 ): Promise<T[]> {
-  const url = `${REST_BASE}:runQuery?${API_KEY_QS}`;
+  const { restBase, apiKeyQs } = getFirestoreEndpoints();
+  const url = `${restBase}:runQuery?${apiKeyQs}`;
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -214,7 +237,8 @@ export async function queryDocIdsByField(
   field: string,
   value: unknown
 ): Promise<string[]> {
-  const url = `${REST_BASE}:runQuery?${API_KEY_QS}`;
+  const { restBase, apiKeyQs } = getFirestoreEndpoints();
+  const url = `${restBase}:runQuery?${apiKeyQs}`;
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -247,15 +271,16 @@ export async function batchWriteDocs(
   writes: { collection: string; id: string; data: object }[],
   deletes: { collection: string; id: string }[] = []
 ): Promise<void> {
+  const { baseDocRoot, restBase, apiKeyQs } = getFirestoreEndpoints();
   const ops: unknown[] = [
     ...writes.map((w) => ({
       update: {
-        name: `${BASE_DOC_ROOT}/${w.collection}/${w.id}`,
+        name: `${baseDocRoot}/${w.collection}/${w.id}`,
         fields: toFirestoreFields(w.data as Record<string, unknown>),
       },
     })),
     ...deletes.map((d) => ({
-      delete: `${BASE_DOC_ROOT}/${d.collection}/${d.id}`,
+      delete: `${baseDocRoot}/${d.collection}/${d.id}`,
     })),
   ];
 
@@ -263,7 +288,7 @@ export async function batchWriteDocs(
   const CHUNK_SIZE = 400;
   for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
     const chunk = ops.slice(i, i + CHUNK_SIZE);
-    const url = `${REST_BASE}:commit?${API_KEY_QS}`;
+    const url = `${restBase}:commit?${apiKeyQs}`;
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -277,29 +302,44 @@ export async function batchWriteDocs(
 export async function checkFirestoreHealth(): Promise<{
   connected: boolean;
   permissionDenied: boolean;
+  missingConfig: boolean;
   projectId: string;
   error?: string;
 }> {
+  const { projectId, apiKey } = getServerFirebaseCreds();
+  if (!projectId || !apiKey) {
+    return {
+      connected: false,
+      permissionDenied: false,
+      missingConfig: true,
+      projectId: '',
+      error:
+        'Firebase environment variables are not configured. Copy .env.example to .env locally or set them in Vercel Environment Variables.',
+    };
+  }
   try {
     await getDocById('app_meta', 'demo_version');
     return {
       connected: true,
       permissionDenied: false,
-      projectId: firebaseConfig.projectId,
+      missingConfig: false,
+      projectId,
     };
   } catch (err) {
     if (err instanceof FirebasePermissionError) {
       return {
         connected: false,
         permissionDenied: true,
-        projectId: firebaseConfig.projectId,
+        missingConfig: false,
+        projectId,
         error: err.message,
       };
     }
     return {
       connected: false,
       permissionDenied: false,
-      projectId: firebaseConfig.projectId,
+      missingConfig: false,
+      projectId,
       error: err instanceof Error ? err.message : 'Unknown Firestore error',
     };
   }

@@ -17,12 +17,14 @@ export default function FirebaseStatusBanner() {
     checked: boolean;
     connected: boolean;
     permissionDenied: boolean;
+    missingConfig: boolean;
     projectId: string;
   }>({
     checked: false,
     connected: false,
     permissionDenied: false,
-    projectId: 'house-expences',
+    missingConfig: false,
+    projectId: '',
   });
   const [copied, setCopied] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -36,7 +38,8 @@ export default function FirebaseStatusBanner() {
         checked: true,
         connected: Boolean(data.connected),
         permissionDenied: Boolean(data.permissionDenied),
-        projectId: data.projectId || 'house-expences',
+        missingConfig: Boolean(data.missingConfig),
+        projectId: data.projectId || '',
       });
     } catch {
       setStatus((prev) => ({ ...prev, checked: true, connected: false }));
@@ -50,6 +53,21 @@ export default function FirebaseStatusBanner() {
   }, []);
 
   if (!status.checked) return null;
+
+  if (status.missingConfig) {
+    return (
+      <div className="mb-4 p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-200 text-xs flex items-start gap-2">
+        <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+        <div>
+          <div className="font-extrabold">Firebase Environment Variables Missing</div>
+          <p className="text-[11px] opacity-85 mt-0.5">
+            Add your Firebase keys in <code>.env</code> (local) or Vercel Project Settings →
+            Environment Variables (production), then redeploy.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (status.connected) {
     return (

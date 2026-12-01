@@ -473,7 +473,7 @@ export async function ensureDemoHouseholdSeeded(): Promise<void> {
   const currentMonth = now.getMonth();
   const todayIso = getTodayISO();
   const currentMonthKey = todayIso.slice(0, 7);
-  const demoPass = hashPassword('demo1234');
+  const demoPass = hashPassword(process.env.DEMO_ACCOUNT_PASSWORD || 'demo1234');
 
   const fmtDate = (y: number, m0: number, d: number) => {
     const maxDay = new Date(y, m0 + 1, 0).getDate();
