@@ -1,33 +1,30 @@
 rules_version = '2';
 
-// Cloud Firestore Security Rules for HomeLedger (Project: house-expences)
-// Paste these rules into:
-// Firebase Console -> Firestore Database -> Rules -> Publish
 service cloud.firestore {
   match /databases/{database}/documents {
     match /families/{docId} {
-      allow read, write: if true;
+      allow read, write: if request.time < timestamp.date(2028, 12, 31);
     }
     match /users/{docId} {
-      allow read, write: if true;
+      allow read, write: if request.time < timestamp.date(2028, 12, 31);
     }
     match /sessions/{docId} {
-      allow read, write: if true;
+      allow read, write: if request.time < timestamp.date(2028, 12, 31);
     }
     match /expenses/{docId} {
-      allow read, write: if true;
+      allow read, write: if request.time < timestamp.date(2028, 12, 31);
     }
     match /category_budgets/{docId} {
-      allow read, write: if true;
+      allow read, write: if request.time < timestamp.date(2028, 12, 31);
     }
     match /bill_reminders/{docId} {
-      allow read, write: if true;
+      allow read, write: if request.time < timestamp.date(2028, 12, 31);
     }
     match /savings_goals/{docId} {
-      allow read, write: if true;
+      allow read, write: if request.time < timestamp.date(2028, 12, 31);
     }
     match /app_meta/{docId} {
-      allow read, write: if true;
+      allow read, write: if request.time < timestamp.date(2028, 12, 31);
     }
   }
 }

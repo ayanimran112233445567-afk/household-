@@ -259,18 +259,18 @@ export async function batchWriteDocs(
     })),
   ];
 
-  // Firestore batchWrite limit is 500 ops per call; chunk safely by 400
+  // Firestore :commit supports up to 500 writes atomically using Web API key + Security Rules
   const CHUNK_SIZE = 400;
   for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
     const chunk = ops.slice(i, i + CHUNK_SIZE);
-    const url = `${REST_BASE}:batchWrite?${API_KEY_QS}`;
+    const url = `${REST_BASE}:commit?${API_KEY_QS}`;
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ writes: chunk }),
       cache: 'no-store',
     });
-    if (!res.ok) await handleErrorResponse(res, 'BATCH_WRITE');
+    if (!res.ok) await handleErrorResponse(res, 'COMMIT');
   }
 }
 
