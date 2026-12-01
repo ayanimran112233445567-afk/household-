@@ -1,21 +1,31 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { getSessionPayload } from '@/lib/auth';
-import { execute, queryAll, queryOne } from '@/lib/db';
-import type { SavingsGoalRecord } from '@/lib/types';
+import {
+  FirebasePermissionError,
+  createSavingsGoalRecord,
+  deleteSavingsGoalRecord,
+  getSavingsGoalById,
+  getSavingsGoalsByFamily,
+  updateSavingsGoalRecord,
+} from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  const session = await getSessionPayload();
-  if (!session || !session.family) {
-    return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+  try {
+    const session = await getSessionPayload();
+    if (!session || !session.family) {
+      return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+    }
+    const goals = await getSavingsGoalsByFamily(session.family.family_id);
+    return NextResponse.json({ goals });
+  } catch (error) {
+    if (error instanceof FirebasePermissionError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 503 });
+    }
+    return NextResponse.json({ error: 'Failed to load savings goals.' }, { status: 500 });
   }
-  const goals = await queryAll<SavingsGoalRecord>(
-    'SELECT * FROM savings_goals WHERE family_id = ? ORDER BY created_at ASC',
-    [session.family.family_id]
-  );
-  return NextResponse.json({ goals });
 }
 
 export async function POST(request: Request) {
@@ -43,29 +53,25 @@ export async function POST(request: Request) {
     }
 
     const nowIso = new Date().toISOString();
-    await execute(
-      `INSERT INTO savings_goals (goal_id, family_id, title, target_amount, current_amount, target_date, category_tag, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        `goal-${crypto.randomUUID()}`,
-        session.family.family_id,
-        title,
-        Math.round(targetAmount),
-        Math.round(currentAmount),
-        targetDate,
-        categoryTag,
-        nowIso,
-        nowIso,
-      ]
-    );
+    await createSavingsGoalRecord({
+      goal_id: `goal-${crypto.randomUUID()}`,
+      family_id: session.family.family_id,
+      title,
+      target_amount: Math.round(targetAmount),
+      current_amount: Math.round(currentAmount),
+      target_date: targetDate,
+      category_tag: categoryTag,
+      created_at: nowIso,
+      updated_at: nowIso,
+    });
 
-    const goals = await queryAll<SavingsGoalRecord>(
-      'SELECT * FROM savings_goals WHERE family_id = ? ORDER BY created_at ASC',
-      [session.family.family_id]
-    );
+    const goals = await getSavingsGoalsByFamily(session.family.family_id);
     return NextResponse.json({ goals }, { status: 201 });
   } catch (error) {
     console.error('POST /api/savings error:', error);
+    if (error instanceof FirebasePermissionError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 503 });
+    }
     return NextResponse.json({ error: 'Failed to create savings goal.' }, { status: 500 });
   }
 }
@@ -79,11 +85,8 @@ export async function PATCH(request: Request) {
 
     const body = await request.json();
     const goalId = String(body.goal_id || '');
-    const existing = await queryOne<SavingsGoalRecord>(
-      'SELECT * FROM savings_goals WHERE goal_id = ? AND family_id = ?',
-      [goalId, session.family.family_id]
-    );
-    if (!existing) {
+    const existing = await getSavingsGoalById(goalId);
+    if (!existing || existing.family_id !== session.family.family_id) {
       return NextResponse.json({ error: 'Savings goal not found.' }, { status: 404 });
     }
 
@@ -105,27 +108,20 @@ export async function PATCH(request: Request) {
     const nextTitle =
       body.title !== undefined ? String(body.title).trim() : existing.title;
 
-    await execute(
-      `UPDATE savings_goals
-       SET title = ?, target_amount = ?, current_amount = ?, updated_at = ?
-       WHERE goal_id = ? AND family_id = ?`,
-      [
-        nextTitle,
-        Math.round(nextTarget),
-        Math.round(nextCurrent),
-        new Date().toISOString(),
-        goalId,
-        session.family.family_id,
-      ]
-    );
+    await updateSavingsGoalRecord(goalId, {
+      title: nextTitle,
+      target_amount: Math.round(nextTarget),
+      current_amount: Math.round(nextCurrent),
+      updated_at: new Date().toISOString(),
+    });
 
-    const goals = await queryAll<SavingsGoalRecord>(
-      'SELECT * FROM savings_goals WHERE family_id = ? ORDER BY created_at ASC',
-      [session.family.family_id]
-    );
+    const goals = await getSavingsGoalsByFamily(session.family.family_id);
     return NextResponse.json({ goals });
   } catch (error) {
     console.error('PATCH /api/savings error:', error);
+    if (error instanceof FirebasePermissionError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 503 });
+    }
     return NextResponse.json({ error: 'Failed to update savings goal.' }, { status: 500 });
   }
 }
@@ -141,13 +137,16 @@ export async function DELETE(request: Request) {
     if (!goalId) {
       return NextResponse.json({ error: 'goal_id is required.' }, { status: 400 });
     }
-    await execute(
-      'DELETE FROM savings_goals WHERE goal_id = ? AND family_id = ?',
-      [goalId, session.family.family_id]
-    );
+    const existing = await getSavingsGoalById(goalId);
+    if (existing && existing.family_id === session.family.family_id) {
+      await deleteSavingsGoalRecord(goalId);
+    }
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('DELETE /api/savings error:', error);
+    if (error instanceof FirebasePermissionError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 503 });
+    }
     return NextResponse.json({ error: 'Failed to delete goal.' }, { status: 500 });
   }
 }

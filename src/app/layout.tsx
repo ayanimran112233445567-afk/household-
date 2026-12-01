@@ -1,11 +1,12 @@
 import type { Metadata, Viewport } from 'next';
 import { ThemeProvider } from '@/components/ThemeProvider';
+import FirebaseInit from '@/components/FirebaseInit';
 import './globals.css';
 
 export const metadata: Metadata = {
   title: 'HomeLedger — Family Home Expense Tracker (PKR)',
   description:
-    'A simple, shared family expense tracker in Pakistani Rupees (PKR) for logging daily spending, managing monthly household budgets, and viewing automatic financial summaries.',
+    'A luxury, shared family budget & expense tracker in Pakistani Rupees (PKR) powered by Firebase Cloud Firestore.',
 };
 
 export const viewport: Viewport = {
@@ -39,7 +40,10 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
       <body className="font-sans antialiased bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-teal-100 dark:selection:bg-teal-900 selection:text-teal-900 dark:selection:text-teal-100 transition-colors duration-200">
-        <ThemeProvider>{children}</ThemeProvider>
+        <ThemeProvider>
+          <FirebaseInit />
+          {children}
+        </ThemeProvider>
       </body>
     </html>
   );

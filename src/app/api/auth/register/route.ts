@@ -1,8 +1,16 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { AVATAR_COLORS } from '@/lib/constants';
+import { AVATAR_COLORS, DEFAULT_MONTHLY_BUDGET } from '@/lib/constants';
 import { createSession, getSessionPayload } from '@/lib/auth';
-import { execute, generateInviteCode, hashPassword, queryOne } from '@/lib/db';
+import {
+  FirebasePermissionError,
+  createFamilyRecord,
+  createUserRecord,
+  generateInviteCode,
+  getFamilyByInviteCode,
+  getUserByEmail,
+  hashPassword,
+} from '@/lib/db';
 
 export async function POST(request: Request) {
   try {
@@ -12,7 +20,7 @@ export async function POST(request: Request) {
     const password = String(body.password || '');
     const mode = body.mode as 'create' | 'join' | 'later' | undefined;
     const familyName = String(body.familyName || '').trim();
-    const monthlyBudget = Number(body.monthlyBudget || 150000);
+    const monthlyBudget = Number(body.monthlyBudget || DEFAULT_MONTHLY_BUDGET);
     const currency = String(body.currency || 'PKR').trim().toUpperCase();
     const inviteCode = String(body.inviteCode || '').trim().toUpperCase();
 
@@ -35,10 +43,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const existing = await queryOne<{ user_id: string }>(
-      'SELECT user_id FROM users WHERE email = ?',
-      [email]
-    );
+    const existing = await getUserByEmail(email);
     if (existing) {
       return NextResponse.json(
         { error: 'An account with this email already exists. Try signing in instead.' },
@@ -59,10 +64,7 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
-      const fam = await queryOne<{ family_id: string }>(
-        'SELECT family_id FROM families WHERE UPPER(invite_code) = ?',
-        [inviteCode]
-      );
+      const fam = await getFamilyByInviteCode(inviteCode);
       if (!fam) {
         return NextResponse.json(
           { error: 'Invalid family invite code. Please check with your Family Admin.' },
@@ -75,35 +77,30 @@ export async function POST(request: Request) {
       familyId = `fam-${crypto.randomUUID()}`;
       role = 'Admin';
       const newCode = generateInviteCode();
-      await execute(
-        `INSERT INTO families (family_id, family_name, monthly_budget, currency, invite_code, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [
-          familyId,
-          familyName || `${name.split(' ')[0]}'s Household`,
-          Number.isFinite(monthlyBudget) && monthlyBudget > 0 ? monthlyBudget : 150000,
-          currency || 'PKR',
-          newCode,
-          nowIso,
-        ]
-      );
+      await createFamilyRecord({
+        family_id: familyId,
+        family_name: familyName || `${name.split(' ')[0]}'s Household`,
+        monthly_budget:
+          Number.isFinite(monthlyBudget) && monthlyBudget > 0
+            ? monthlyBudget
+            : DEFAULT_MONTHLY_BUDGET,
+        currency: currency || 'PKR',
+        invite_code: newCode,
+        created_at: nowIso,
+      });
     }
 
-    await execute(
-      `INSERT INTO users (user_id, name, email, password_hash, auth_provider, role, family_id, avatar_color, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        userId,
-        name,
-        email,
-        hashPassword(password),
-        'email',
-        role,
-        familyId,
-        avatarColor,
-        nowIso,
-      ]
-    );
+    await createUserRecord({
+      user_id: userId,
+      name,
+      email,
+      password_hash: hashPassword(password),
+      auth_provider: 'email',
+      role,
+      family_id: familyId,
+      avatar_color: avatarColor,
+      created_at: nowIso,
+    });
 
     await createSession(userId);
     const payload = await getSessionPayload();
@@ -111,8 +108,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ authenticated: true, ...payload }, { status: 201 });
   } catch (error) {
     console.error('Register error:', error);
+    if (error instanceof FirebasePermissionError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
-      { error: 'Could not create account. Please try again.' },
+      { error: 'Could not create account in Firebase. Please try again.' },
       { status: 500 }
     );
   }

@@ -1,6 +1,14 @@
 import crypto from 'crypto';
 import { cookies } from 'next/headers';
-import { execute, queryAll, queryOne } from './db';
+import {
+  createSessionRecord,
+  deleteSessionRecord,
+  getFamilyById,
+  getSessionRecord,
+  getUserById,
+  getUsersByFamily,
+  stripPasswordHash,
+} from './db';
 import type { AuthSessionPayload, FamilyRecord, UserRecord } from './types';
 
 export const SESSION_COOKIE_NAME = 'home_expense_session';
@@ -11,11 +19,12 @@ export async function createSession(userId: string): Promise<string> {
   const now = new Date();
   const expires = new Date(now.getTime() + SESSION_MAX_AGE_SECONDS * 1000);
 
-  await execute(
-    `INSERT INTO sessions (session_id, user_id, expires_at, created_at)
-     VALUES (?, ?, ?, ?)`,
-    [sessionId, userId, expires.toISOString(), now.toISOString()]
-  );
+  await createSessionRecord({
+    session_id: sessionId,
+    user_id: userId,
+    expires_at: expires.toISOString(),
+    created_at: now.toISOString(),
+  });
 
   const cookieStore = cookies();
   cookieStore.set(SESSION_COOKIE_NAME, sessionId, {
@@ -33,7 +42,7 @@ export async function destroySession(): Promise<void> {
   const cookieStore = cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (token) {
-    await execute('DELETE FROM sessions WHERE session_id = ?', [token]);
+    await deleteSessionRecord(token);
   }
   cookieStore.set(SESSION_COOKIE_NAME, '', {
     httpOnly: true,
@@ -48,39 +57,26 @@ export async function getSessionPayload(): Promise<AuthSessionPayload | null> {
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (!token) return null;
 
-  const session = await queryOne<{ user_id: string; expires_at: string }>(
-    'SELECT user_id, expires_at FROM sessions WHERE session_id = ?',
-    [token]
-  );
-
+  const session = await getSessionRecord(token);
   if (!session) return null;
+
   if (new Date(session.expires_at).getTime() < Date.now()) {
-    await execute('DELETE FROM sessions WHERE session_id = ?', [token]);
+    await deleteSessionRecord(token);
     return null;
   }
 
-  const user = await queryOne<UserRecord>(
-    `SELECT user_id, name, email, auth_provider, role, family_id, avatar_color, created_at
-     FROM users WHERE user_id = ?`,
-    [session.user_id]
-  );
+  const storedUser = await getUserById(session.user_id);
+  if (!storedUser) return null;
 
-  if (!user) return null;
-
+  const user = stripPasswordHash(storedUser);
   let family: FamilyRecord | null = null;
   let members: UserRecord[] = [];
 
   if (user.family_id) {
-    family = await queryOne<FamilyRecord>(
-      `SELECT family_id, family_name, monthly_budget, currency, invite_code, created_at
-       FROM families WHERE family_id = ?`,
-      [user.family_id]
-    );
-    members = await queryAll<UserRecord>(
-      `SELECT user_id, name, email, auth_provider, role, family_id, avatar_color, created_at
-       FROM users WHERE family_id = ? ORDER BY CASE WHEN role = 'Admin' THEN 0 ELSE 1 END, name ASC`,
-      [user.family_id]
-    );
+    [family, members] = await Promise.all([
+      getFamilyById(user.family_id),
+      getUsersByFamily(user.family_id),
+    ]);
   }
 
   return { user, family, members };

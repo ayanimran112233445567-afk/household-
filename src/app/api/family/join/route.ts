@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
 import { getSessionPayload } from '@/lib/auth';
-import { execute, queryOne } from '@/lib/db';
+import {
+  FirebasePermissionError,
+  getFamilyByInviteCode,
+  updateUserRecord,
+} from '@/lib/db';
 
 export async function POST(request: Request) {
   try {
@@ -21,11 +25,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const family = await queryOne<{ family_id: string; family_name: string }>(
-      'SELECT family_id, family_name FROM families WHERE UPPER(invite_code) = ?',
-      [inviteCode]
-    );
-
+    const family = await getFamilyByInviteCode(inviteCode);
     if (!family) {
       return NextResponse.json(
         { error: 'No family workspace matches that invite code.' },
@@ -33,15 +33,18 @@ export async function POST(request: Request) {
       );
     }
 
-    await execute(
-      `UPDATE users SET family_id = ?, role = 'Member' WHERE user_id = ?`,
-      [family.family_id, session.user.user_id]
-    );
+    await updateUserRecord(session.user.user_id, {
+      family_id: family.family_id,
+      role: 'Member',
+    });
 
     const updated = await getSessionPayload();
     return NextResponse.json({ authenticated: true, ...updated });
   } catch (error) {
     console.error('Join family error:', error);
+    if (error instanceof FirebasePermissionError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 503 });
+    }
     return NextResponse.json(
       { error: 'Could not join family workspace.' },
       { status: 500 }

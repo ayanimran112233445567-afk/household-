@@ -1,20 +1,35 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
+import { DEFAULT_MONTHLY_BUDGET } from '@/lib/constants';
 import { getSessionPayload } from '@/lib/auth';
-import { execute, generateInviteCode, queryOne } from '@/lib/db';
+import {
+  FirebasePermissionError,
+  createFamilyRecord,
+  generateInviteCode,
+  getUsersByFamily,
+  updateFamilyRecord,
+  updateUserRecord,
+} from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  const session = await getSessionPayload();
-  if (!session) {
-    return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+  try {
+    const session = await getSessionPayload();
+    if (!session) {
+      return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+    }
+    return NextResponse.json({
+      family: session.family,
+      members: session.members,
+      user: session.user,
+    });
+  } catch (error) {
+    if (error instanceof FirebasePermissionError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 503 });
+    }
+    return NextResponse.json({ error: 'Failed to load family.' }, { status: 500 });
   }
-  return NextResponse.json({
-    family: session.family,
-    members: session.members,
-    user: session.user,
-  });
 }
 
 export async function POST(request: Request) {
@@ -26,7 +41,9 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const familyName = String(body.family_name || body.familyName || '').trim();
-    const monthlyBudget = Number(body.monthly_budget ?? body.monthlyBudget ?? 150000);
+    const monthlyBudget = Number(
+      body.monthly_budget ?? body.monthlyBudget ?? DEFAULT_MONTHLY_BUDGET
+    );
     const currency = String(body.currency || 'PKR').trim().toUpperCase();
 
     if (!familyName || familyName.length < 2) {
@@ -47,21 +64,27 @@ export async function POST(request: Request) {
     const inviteCode = generateInviteCode();
     const nowIso = new Date().toISOString();
 
-    await execute(
-      `INSERT INTO families (family_id, family_name, monthly_budget, currency, invite_code, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [familyId, familyName, monthlyBudget, currency, inviteCode, nowIso]
-    );
+    await createFamilyRecord({
+      family_id: familyId,
+      family_name: familyName,
+      monthly_budget: monthlyBudget,
+      currency,
+      invite_code: inviteCode,
+      created_at: nowIso,
+    });
 
-    await execute(
-      `UPDATE users SET family_id = ?, role = 'Admin' WHERE user_id = ?`,
-      [familyId, session.user.user_id]
-    );
+    await updateUserRecord(session.user.user_id, {
+      family_id: familyId,
+      role: 'Admin',
+    });
 
     const updated = await getSessionPayload();
     return NextResponse.json({ authenticated: true, ...updated }, { status: 201 });
   } catch (error) {
     console.error('Create family error:', error);
+    if (error instanceof FirebasePermissionError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 503 });
+    }
     return NextResponse.json(
       { error: 'Failed to create family workspace.' },
       { status: 500 }
@@ -89,14 +112,13 @@ export async function PATCH(request: Request) {
     const body = await request.json();
     const familyId = session.family.family_id;
 
-    // Optional member role update
     if (body.updateMemberId && body.newRole) {
       const targetId = String(body.updateMemberId);
       const newRole = body.newRole === 'Admin' ? 'Admin' : 'Member';
+      const familyMembers = await getUsersByFamily(familyId);
       if (targetId === session.user.user_id && newRole !== 'Admin') {
-        const otherAdmin = await queryOne<{ user_id: string }>(
-          `SELECT user_id FROM users WHERE family_id = ? AND role = 'Admin' AND user_id != ?`,
-          [familyId, targetId]
+        const otherAdmin = familyMembers.find(
+          (m) => m.role === 'Admin' && m.user_id !== targetId
         );
         if (!otherAdmin) {
           return NextResponse.json(
@@ -105,13 +127,12 @@ export async function PATCH(request: Request) {
           );
         }
       }
-      await execute(
-        'UPDATE users SET role = ? WHERE user_id = ? AND family_id = ?',
-        [newRole, targetId, familyId]
-      );
+      const targetExists = familyMembers.some((m) => m.user_id === targetId);
+      if (targetExists) {
+        await updateUserRecord(targetId, { role: newRole });
+      }
     }
 
-    // Optional member removal
     if (body.removeMemberId) {
       const targetId = String(body.removeMemberId);
       if (targetId === session.user.user_id) {
@@ -120,13 +141,9 @@ export async function PATCH(request: Request) {
           { status: 400 }
         );
       }
-      await execute(
-        `UPDATE users SET family_id = NULL, role = 'Member' WHERE user_id = ? AND family_id = ?`,
-        [targetId, familyId]
-      );
+      await updateUserRecord(targetId, { family_id: null, role: 'Member' });
     }
 
-    // Family profile updates
     const nextName =
       body.family_name !== undefined
         ? String(body.family_name).trim()
@@ -156,17 +173,20 @@ export async function PATCH(request: Request) {
       );
     }
 
-    await execute(
-      `UPDATE families
-       SET family_name = ?, monthly_budget = ?, currency = ?, invite_code = ?
-       WHERE family_id = ?`,
-      [nextName, nextBudget, nextCurrency, nextInviteCode, familyId]
-    );
+    await updateFamilyRecord(familyId, {
+      family_name: nextName,
+      monthly_budget: nextBudget,
+      currency: nextCurrency,
+      invite_code: nextInviteCode,
+    });
 
     const updated = await getSessionPayload();
     return NextResponse.json({ authenticated: true, ...updated });
   } catch (error) {
     console.error('Update family error:', error);
+    if (error instanceof FirebasePermissionError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 503 });
+    }
     return NextResponse.json(
       { error: 'Failed to update family settings.' },
       { status: 500 }

@@ -7,46 +7,18 @@ import {
 } from '@/lib/constants';
 import { getSessionPayload } from '@/lib/auth';
 import {
+  FirebasePermissionError,
+  createExpenseRecord,
   ensureCategoryBudgetsForFamily,
-  execute,
-  queryAll,
-  queryOne,
+  getBillsByFamily,
+  getExpensesByFamily,
+  getSavingsGoalsByFamily,
   syncRecurringExpensesForFamily,
 } from '@/lib/db';
 import { computeAnalyticsSummary } from '@/lib/analytics';
-import type {
-  BillReminderRecord,
-  CategoryBudgetRecord,
-  ExpenseWithUser,
-  SavingsGoalRecord,
-} from '@/lib/types';
+import type { ExpenseRecord } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
-
-const BASE_EXPENSE_SELECT = `
-  SELECT
-    e.expense_id,
-    e.family_id,
-    e.user_id,
-    e.created_by,
-    COALESCE(e.transaction_type, 'expense') AS transaction_type,
-    e.item_name,
-    e.category,
-    e.amount,
-    e.payment_method,
-    e.expense_date,
-    e.is_recurring,
-    e.recurring_parent_id,
-    e.recurring_month,
-    e.created_at,
-    e.updated_at,
-    COALESCE(u.name, 'Former Member') AS paid_by_name,
-    COALESCE(u.avatar_color, '#64748b') AS paid_by_color,
-    COALESCE(cu.name, 'Former Member') AS created_by_name
-  FROM expenses e
-  LEFT JOIN users u ON e.user_id = u.user_id
-  LEFT JOIN users cu ON e.created_by = cu.user_id
-`;
 
 export async function GET(request: Request) {
   try {
@@ -64,7 +36,6 @@ export async function GET(request: Request) {
     const familyId = session.family.family_id;
 
     await syncRecurringExpensesForFamily(familyId);
-    await ensureCategoryBudgetsForFamily(familyId);
 
     const { searchParams } = new URL(request.url);
     const memberId = searchParams.get('memberId') || '';
@@ -86,24 +57,10 @@ export async function GET(request: Request) {
     const rangeEnd = searchParams.get('rangeEnd') || undefined;
 
     const [allExpenses, categoryBudgets, bills, savingsGoals] = await Promise.all([
-      queryAll<ExpenseWithUser>(
-        `${BASE_EXPENSE_SELECT}
-         WHERE e.family_id = ?
-         ORDER BY e.expense_date DESC, e.created_at DESC`,
-        [familyId]
-      ),
-      queryAll<CategoryBudgetRecord>(
-        'SELECT * FROM category_budgets WHERE family_id = ? ORDER BY category ASC',
-        [familyId]
-      ),
-      queryAll<BillReminderRecord>(
-        'SELECT * FROM bill_reminders WHERE family_id = ? ORDER BY due_day ASC, title ASC',
-        [familyId]
-      ),
-      queryAll<SavingsGoalRecord>(
-        'SELECT * FROM savings_goals WHERE family_id = ? ORDER BY created_at ASC',
-        [familyId]
-      ),
+      getExpensesByFamily(familyId, session.members),
+      ensureCategoryBudgetsForFamily(familyId),
+      getBillsByFamily(familyId),
+      getSavingsGoalsByFamily(familyId),
     ]);
 
     const summary = computeAnalyticsSummary({
@@ -171,8 +128,11 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     console.error('GET /api/expenses error:', error);
+    if (error instanceof FirebasePermissionError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 503 });
+    }
     return NextResponse.json(
-      { error: 'Failed to load transactions.' },
+      { error: 'Failed to load transactions from Firebase.' },
       { status: 500 }
     );
   }
@@ -232,10 +192,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const memberCheck = await queryOne<{ user_id: string }>(
-      'SELECT user_id FROM users WHERE user_id = ? AND family_id = ?',
-      [paidByUserId, session.family.family_id]
-    );
+    const memberCheck = session.members.find((m) => m.user_id === paidByUserId);
     if (!memberCheck) {
       return NextResponse.json(
         { error: 'Selected family member does not belong to your household.' },
@@ -246,45 +203,48 @@ export async function POST(request: Request) {
     const expenseId = `exp-${crypto.randomUUID()}`;
     const nowIso = new Date().toISOString();
 
-    await execute(
-      `INSERT INTO expenses (
-        expense_id, family_id, user_id, created_by, transaction_type, item_name, category,
-        amount, payment_method, expense_date, is_recurring,
-        recurring_parent_id, recurring_month, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        expenseId,
-        session.family.family_id,
-        paidByUserId,
-        session.user.user_id,
-        transactionType,
-        itemName,
-        category,
-        Math.round((amount + Number.EPSILON) * 100) / 100,
-        paymentMethod,
-        expenseDate,
-        isRecurring ? 1 : 0,
-        null,
-        isRecurring ? expenseDate.slice(0, 7) : null,
-        nowIso,
-        nowIso,
-      ]
-    );
+    const record: ExpenseRecord = {
+      expense_id: expenseId,
+      family_id: session.family.family_id,
+      user_id: paidByUserId,
+      created_by: session.user.user_id,
+      transaction_type: transactionType,
+      item_name: itemName,
+      category: category as ExpenseRecord['category'],
+      amount: Math.round((amount + Number.EPSILON) * 100) / 100,
+      payment_method: paymentMethod as ExpenseRecord['payment_method'],
+      expense_date: expenseDate,
+      is_recurring: isRecurring ? 1 : 0,
+      recurring_parent_id: null,
+      recurring_month: isRecurring ? expenseDate.slice(0, 7) : null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+
+    await createExpenseRecord(record);
 
     if (isRecurring) {
       await syncRecurringExpensesForFamily(session.family.family_id);
     }
 
-    const created = await queryOne<ExpenseWithUser>(
-      `${BASE_EXPENSE_SELECT} WHERE e.expense_id = ? AND e.family_id = ?`,
-      [expenseId, session.family.family_id]
+    return NextResponse.json(
+      {
+        expense: {
+          ...record,
+          paid_by_name: memberCheck.name,
+          paid_by_color: memberCheck.avatar_color,
+          created_by_name: session.user.name,
+        },
+      },
+      { status: 201 }
     );
-
-    return NextResponse.json({ expense: created }, { status: 201 });
   } catch (error) {
     console.error('POST /api/expenses error:', error);
+    if (error instanceof FirebasePermissionError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 503 });
+    }
     return NextResponse.json(
-      { error: 'Failed to save transaction.' },
+      { error: 'Failed to save transaction to Firebase.' },
       { status: 500 }
     );
   }

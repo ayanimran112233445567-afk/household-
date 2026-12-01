@@ -1,7 +1,13 @@
 import { NextResponse } from 'next/server';
 import { ALL_CATEGORIES, PAYMENT_METHODS } from '@/lib/constants';
 import { getSessionPayload } from '@/lib/auth';
-import { execute, queryOne } from '@/lib/db';
+import {
+  FirebasePermissionError,
+  deleteExpenseRecord,
+  getExpenseById,
+  updateExpenseRecord,
+} from '@/lib/db';
+import type { ExpenseRecord } from '@/lib/types';
 
 export async function PATCH(
   request: Request,
@@ -14,24 +20,9 @@ export async function PATCH(
     }
 
     const expenseId = context.params.id;
-    const existing = await queryOne<{
-      expense_id: string;
-      family_id: string;
-      user_id: string;
-      created_by: string;
-      transaction_type: string;
-      item_name: string;
-      category: string;
-      amount: number;
-      payment_method: string;
-      expense_date: string;
-      is_recurring: number;
-    }>(
-      'SELECT * FROM expenses WHERE expense_id = ? AND family_id = ?',
-      [expenseId, session.family.family_id]
-    );
+    const existing = await getExpenseById(expenseId);
 
-    if (!existing) {
+    if (!existing || existing.family_id !== session.family.family_id) {
       return NextResponse.json({ error: 'Transaction not found.' }, { status: 404 });
     }
 
@@ -75,7 +66,7 @@ export async function PATCH(
     const isRecurring =
       body.is_recurring !== undefined
         ? Boolean(body.is_recurring)
-        : existing.is_recurring === 1;
+        : Number(existing.is_recurring) === 1;
 
     if (!Number.isFinite(amount) || amount <= 0) {
       return NextResponse.json(
@@ -96,10 +87,7 @@ export async function PATCH(
       return NextResponse.json({ error: 'Invalid payment method.' }, { status: 400 });
     }
 
-    const memberCheck = await queryOne<{ user_id: string }>(
-      'SELECT user_id FROM users WHERE user_id = ? AND family_id = ?',
-      [paidByUserId, session.family.family_id]
-    );
+    const memberCheck = session.members.find((m) => m.user_id === paidByUserId);
     if (!memberCheck) {
       return NextResponse.json(
         { error: 'Selected member is not in this family workspace.' },
@@ -107,31 +95,26 @@ export async function PATCH(
       );
     }
 
-    await execute(
-      `UPDATE expenses
-       SET user_id = ?, transaction_type = ?, item_name = ?, category = ?, amount = ?,
-           payment_method = ?, expense_date = ?, is_recurring = ?, updated_at = ?
-       WHERE expense_id = ? AND family_id = ?`,
-      [
-        paidByUserId,
-        transactionType,
-        itemName,
-        category,
-        Math.round((amount + Number.EPSILON) * 100) / 100,
-        paymentMethod,
-        expenseDate,
-        isRecurring ? 1 : 0,
-        new Date().toISOString(),
-        expenseId,
-        session.family.family_id,
-      ]
-    );
+    await updateExpenseRecord(expenseId, {
+      user_id: paidByUserId,
+      transaction_type: transactionType,
+      item_name: itemName,
+      category: category as ExpenseRecord['category'],
+      amount: Math.round((amount + Number.EPSILON) * 100) / 100,
+      payment_method: paymentMethod as ExpenseRecord['payment_method'],
+      expense_date: expenseDate,
+      is_recurring: isRecurring ? 1 : 0,
+      updated_at: new Date().toISOString(),
+    });
 
     return NextResponse.json({ success: true, expense_id: expenseId });
   } catch (error) {
     console.error('PATCH /api/expenses/[id] error:', error);
+    if (error instanceof FirebasePermissionError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 503 });
+    }
     return NextResponse.json(
-      { error: 'Failed to update transaction.' },
+      { error: 'Failed to update transaction in Firebase.' },
       { status: 500 }
     );
   }
@@ -148,17 +131,9 @@ export async function DELETE(
     }
 
     const expenseId = context.params.id;
-    const existing = await queryOne<{
-      expense_id: string;
-      family_id: string;
-      user_id: string;
-      created_by: string;
-    }>(
-      'SELECT expense_id, family_id, user_id, created_by FROM expenses WHERE expense_id = ? AND family_id = ?',
-      [expenseId, session.family.family_id]
-    );
+    const existing = await getExpenseById(expenseId);
 
-    if (!existing) {
+    if (!existing || existing.family_id !== session.family.family_id) {
       return NextResponse.json({ error: 'Transaction not found.' }, { status: 404 });
     }
 
@@ -174,16 +149,16 @@ export async function DELETE(
       );
     }
 
-    await execute(
-      'DELETE FROM expenses WHERE expense_id = ? AND family_id = ?',
-      [expenseId, session.family.family_id]
-    );
+    await deleteExpenseRecord(expenseId);
 
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('DELETE /api/expenses/[id] error:', error);
+    if (error instanceof FirebasePermissionError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 503 });
+    }
     return NextResponse.json(
-      { error: 'Failed to delete transaction.' },
+      { error: 'Failed to delete transaction from Firebase.' },
       { status: 500 }
     );
   }

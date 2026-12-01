@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server';
 import { createSession, getSessionPayload } from '@/lib/auth';
-import { queryOne, verifyPassword } from '@/lib/db';
+import {
+  FirebasePermissionError,
+  ensureDemoHouseholdSeeded,
+  getUserByEmail,
+  verifyPassword,
+} from '@/lib/db';
 
 export async function POST(request: Request) {
   try {
@@ -15,15 +20,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const user = await queryOne<{
-      user_id: string;
-      password_hash: string;
-      auth_provider: string;
-    }>(
-      'SELECT user_id, password_hash, auth_provider FROM users WHERE email = ?',
-      [email]
-    );
+    if (email.endsWith('@homeledger.app')) {
+      await ensureDemoHouseholdSeeded();
+    }
 
+    const user = await getUserByEmail(email);
     if (!user || !verifyPassword(password, user.password_hash)) {
       return NextResponse.json(
         { error: 'Invalid email or password.' },
@@ -36,6 +37,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ authenticated: true, ...payload });
   } catch (error) {
     console.error('Login error:', error);
+    if (error instanceof FirebasePermissionError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
       { error: 'Sign-in failed. Please try again.' },
       { status: 500 }

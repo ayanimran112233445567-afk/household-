@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import { getSessionPayload } from '@/lib/auth';
-import { queryAll, syncRecurringExpensesForFamily } from '@/lib/db';
-import type { ExpenseWithUser } from '@/lib/types';
+import {
+  FirebasePermissionError,
+  getExpensesByFamily,
+  syncRecurringExpensesForFamily,
+} from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,20 +45,7 @@ export async function GET(request: Request) {
     const transactionType = searchParams.get('transactionType') || '';
     const format = searchParams.get('format') === 'xls' ? 'xls' : 'csv';
 
-    const rows = await queryAll<ExpenseWithUser>(
-      `SELECT
-        e.*,
-        COALESCE(e.transaction_type, 'expense') AS transaction_type,
-        COALESCE(u.name, 'Former Member') AS paid_by_name,
-        COALESCE(u.avatar_color, '#64748b') AS paid_by_color,
-        COALESCE(cu.name, 'Former Member') AS created_by_name
-       FROM expenses e
-       LEFT JOIN users u ON e.user_id = u.user_id
-       LEFT JOIN users cu ON e.created_by = cu.user_id
-       WHERE e.family_id = ?
-       ORDER BY e.expense_date DESC, e.created_at DESC`,
-      [familyId]
-    );
+    const rows = await getExpensesByFamily(familyId, session.members);
 
     const filtered = rows.filter((e) => {
       if (scope === 'monthly' && !e.expense_date.startsWith(month)) return false;
@@ -253,8 +243,11 @@ export async function GET(request: Request) {
     });
   } catch (error) {
     console.error('Export error:', error);
+    if (error instanceof FirebasePermissionError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 503 });
+    }
     return NextResponse.json(
-      { error: 'Failed to export report.' },
+      { error: 'Failed to export report from Firebase.' },
       { status: 500 }
     );
   }

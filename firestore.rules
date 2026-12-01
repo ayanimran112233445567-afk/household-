@@ -1,0 +1,33 @@
+rules_version = '2';
+
+// Cloud Firestore Security Rules for HomeLedger (Project: house-expences)
+// Paste these rules into:
+// Firebase Console -> Firestore Database -> Rules -> Publish
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /families/{docId} {
+      allow read, write: if true;
+    }
+    match /users/{docId} {
+      allow read, write: if true;
+    }
+    match /sessions/{docId} {
+      allow read, write: if true;
+    }
+    match /expenses/{docId} {
+      allow read, write: if true;
+    }
+    match /category_budgets/{docId} {
+      allow read, write: if true;
+    }
+    match /bill_reminders/{docId} {
+      allow read, write: if true;
+    }
+    match /savings_goals/{docId} {
+      allow read, write: if true;
+    }
+    match /app_meta/{docId} {
+      allow read, write: if true;
+    }
+  }
+}

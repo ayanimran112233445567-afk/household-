@@ -2,26 +2,26 @@ import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { AVATAR_COLORS } from '@/lib/constants';
 import { createSession, getSessionPayload } from '@/lib/auth';
-import { execute, hashPassword, queryOne } from '@/lib/db';
+import {
+  FirebasePermissionError,
+  createUserRecord,
+  ensureDemoHouseholdSeeded,
+  getFamilyByInviteCode,
+  getUserByEmail,
+  hashPassword,
+} from '@/lib/db';
 
-/**
- * Local one-click Google Sign-In & Demo Household quick login.
- * Works out-of-the-box with zero external API keys while modeling the exact
- * Google OAuth account linking behavior specified in SRS 2.1.
- */
 export async function POST(request: Request) {
   try {
     const body = await request.json();
 
     if (body.demo === true) {
+      await ensureDemoHouseholdSeeded();
       const demoEmail = String(body.demoEmail || 'demo@homeledger.app').toLowerCase();
-      const demoUser = await queryOne<{ user_id: string }>(
-        'SELECT user_id FROM users WHERE email = ?',
-        [demoEmail]
-      );
+      const demoUser = await getUserByEmail(demoEmail);
       if (!demoUser) {
         return NextResponse.json(
-          { error: 'Demo household account not found.' },
+          { error: 'Demo household account not found in Firebase.' },
           { status: 404 }
         );
       }
@@ -41,10 +41,7 @@ export async function POST(request: Request) {
       );
     }
 
-    let user = await queryOne<{ user_id: string; family_id: string | null }>(
-      'SELECT user_id, family_id FROM users WHERE email = ?',
-      [email]
-    );
+    let user = await getUserByEmail(email);
 
     if (!user) {
       const userId = `usr-${crypto.randomUUID()}`;
@@ -59,29 +56,23 @@ export async function POST(request: Request) {
       let familyId: string | null = null;
 
       if (inviteCode) {
-        const fam = await queryOne<{ family_id: string }>(
-          'SELECT family_id FROM families WHERE UPPER(invite_code) = ?',
-          [inviteCode]
-        );
+        const fam = await getFamilyByInviteCode(inviteCode);
         if (fam) familyId = fam.family_id;
       }
 
-      await execute(
-        `INSERT INTO users (user_id, name, email, password_hash, auth_provider, role, family_id, avatar_color, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          userId,
-          displayName,
-          email,
-          hashPassword(crypto.randomBytes(24).toString('hex')),
-          'google',
-          'Member',
-          familyId,
-          avatarColor,
-          new Date().toISOString(),
-        ]
-      );
-      user = { user_id: userId, family_id: familyId };
+      const newUser = {
+        user_id: userId,
+        name: displayName,
+        email,
+        password_hash: hashPassword(crypto.randomBytes(24).toString('hex')),
+        auth_provider: 'google' as const,
+        role: 'Member' as const,
+        family_id: familyId,
+        avatar_color: avatarColor,
+        created_at: new Date().toISOString(),
+      };
+      await createUserRecord(newUser);
+      user = newUser;
     }
 
     await createSession(user.user_id);
@@ -89,6 +80,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ authenticated: true, ...payload });
   } catch (error) {
     console.error('Google sign-in error:', error);
+    if (error instanceof FirebasePermissionError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: 503 }
+      );
+    }
     return NextResponse.json(
       { error: 'Google sign-in failed. Please try again.' },
       { status: 500 }
