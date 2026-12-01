@@ -22,18 +22,14 @@ export async function PATCH(
     const expenseId = context.params.id;
     const existing = await getExpenseById(expenseId);
 
-    if (!existing || existing.family_id !== session.family.family_id) {
+    if (!existing) {
       return NextResponse.json({ error: 'Transaction not found.' }, { status: 404 });
     }
 
-    const canModify =
-      existing.user_id === session.user.user_id ||
-      existing.created_by === session.user.user_id ||
-      session.user.role === 'Admin';
-
-    if (!canModify) {
+    // Strict owner-only authorization: nobody can edit another user's transaction
+    if (existing.user_id !== session.user.user_id) {
       return NextResponse.json(
-        { error: 'You can only edit entries that you logged or paid for.' },
+        { error: 'Forbidden: you cannot edit another user\'s data.' },
         { status: 403 }
       );
     }
@@ -61,8 +57,6 @@ export async function PATCH(
       body.expense_date !== undefined
         ? String(body.expense_date).trim()
         : existing.expense_date;
-    const paidByUserId =
-      body.user_id !== undefined ? String(body.user_id).trim() : existing.user_id;
     const isRecurring =
       body.is_recurring !== undefined
         ? Boolean(body.is_recurring)
@@ -87,16 +81,8 @@ export async function PATCH(
       return NextResponse.json({ error: 'Invalid payment method.' }, { status: 400 });
     }
 
-    const memberCheck = session.members.find((m) => m.user_id === paidByUserId);
-    if (!memberCheck) {
-      return NextResponse.json(
-        { error: 'Selected member is not in this family workspace.' },
-        { status: 403 }
-      );
-    }
-
     await updateExpenseRecord(expenseId, {
-      user_id: paidByUserId,
+      user_id: session.user.user_id,
       transaction_type: transactionType,
       item_name: itemName,
       category: category as ExpenseRecord['category'],
@@ -133,18 +119,14 @@ export async function DELETE(
     const expenseId = context.params.id;
     const existing = await getExpenseById(expenseId);
 
-    if (!existing || existing.family_id !== session.family.family_id) {
+    if (!existing) {
       return NextResponse.json({ error: 'Transaction not found.' }, { status: 404 });
     }
 
-    const canModify =
-      existing.user_id === session.user.user_id ||
-      existing.created_by === session.user.user_id ||
-      session.user.role === 'Admin';
-
-    if (!canModify) {
+    // Strict owner-only authorization: nobody can delete another user's transaction
+    if (existing.user_id !== session.user.user_id) {
       return NextResponse.json(
-        { error: 'You can only delete entries that you logged or paid for.' },
+        { error: 'Forbidden: you cannot delete another user\'s data.' },
         { status: 403 }
       );
     }

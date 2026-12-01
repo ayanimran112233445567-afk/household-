@@ -141,6 +141,14 @@ export async function PATCH(request: Request) {
           { status: 400 }
         );
       }
+      const familyMembers = await getUsersByFamily(familyId);
+      const belongsToFamily = familyMembers.some((m) => m.user_id === targetId);
+      if (!belongsToFamily) {
+        return NextResponse.json(
+          { error: 'Cannot modify a user outside your household.' },
+          { status: 403 }
+        );
+      }
       await updateUserRecord(targetId, { family_id: null, role: 'Member' });
     }
 

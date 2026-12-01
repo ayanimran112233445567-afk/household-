@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { getSessionPayload } from '@/lib/auth';
 import {
   FirebasePermissionError,
-  getExpensesByFamily,
-  syncRecurringExpensesForFamily,
+  getExpensesByUser,
+  syncRecurringExpensesForUser,
 } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
@@ -31,8 +31,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
     }
 
-    const familyId = session.family.family_id;
-    await syncRecurringExpensesForFamily(familyId);
+    await syncRecurringExpensesForUser(session.user.user_id);
 
     const { searchParams } = new URL(request.url);
     const scope = searchParams.get('scope') || 'monthly';
@@ -40,12 +39,12 @@ export async function GET(request: Request) {
     const year = searchParams.get('year') || String(new Date().getFullYear());
     const startDate = searchParams.get('startDate') || '';
     const endDate = searchParams.get('endDate') || '';
-    const memberId = searchParams.get('memberId') || '';
     const category = searchParams.get('category') || '';
     const transactionType = searchParams.get('transactionType') || '';
     const format = searchParams.get('format') === 'xls' ? 'xls' : 'csv';
 
-    const rows = await getExpensesByFamily(familyId, session.members);
+    // Strictly export ONLY the authenticated user's own data
+    const rows = await getExpensesByUser(session.user);
 
     const filtered = rows.filter((e) => {
       if (scope === 'monthly' && !e.expense_date.startsWith(month)) return false;
@@ -54,7 +53,6 @@ export async function GET(request: Request) {
         if (startDate && e.expense_date < startDate) return false;
         if (endDate && e.expense_date > endDate) return false;
       }
-      if (memberId && e.user_id !== memberId) return false;
       if (category && e.category !== category) return false;
       if (transactionType && e.transaction_type !== transactionType) return false;
       return true;

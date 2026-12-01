@@ -206,11 +206,7 @@ export default function DashboardTab({
   )}&endDate=${encodeURIComponent(range.end)}`;
 
   function canEdit(exp: ExpenseWithUser) {
-    return (
-      exp.user_id === currentUser.user_id ||
-      exp.created_by === currentUser.user_id ||
-      currentUser.role === 'Admin'
-    );
+    return exp.user_id === currentUser.user_id;
   }
 
   function jumpToDay(dateIso: string) {

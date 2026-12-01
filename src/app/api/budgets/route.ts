@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { getSessionPayload } from '@/lib/auth';
 import {
   FirebasePermissionError,
-  ensureCategoryBudgetsForFamily,
-  upsertCategoryBudgets,
+  ensureCategoryBudgetsForUser,
+  upsertCategoryBudgetsForUser,
 } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
@@ -14,7 +14,10 @@ export async function GET() {
     if (!session || !session.family) {
       return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
     }
-    const budgets = await ensureCategoryBudgetsForFamily(session.family.family_id);
+    const budgets = await ensureCategoryBudgetsForUser(
+      session.user.user_id,
+      session.family.family_id
+    );
     return NextResponse.json({ budgets });
   } catch (error) {
     if (error instanceof FirebasePermissionError) {
@@ -40,7 +43,11 @@ export async function PUT(request: Request) {
       );
     }
 
-    const budgets = await upsertCategoryBudgets(session.family.family_id, limits);
+    const budgets = await upsertCategoryBudgetsForUser(
+      session.user.user_id,
+      session.family.family_id,
+      limits
+    );
     return NextResponse.json({ budgets });
   } catch (error) {
     console.error('PUT /api/budgets error:', error);

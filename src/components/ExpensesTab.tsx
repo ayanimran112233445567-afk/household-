@@ -108,11 +108,7 @@ export default function ExpensesTab({
   }
 
   function canModify(exp: ExpenseWithUser) {
-    return (
-      exp.user_id === currentUser.user_id ||
-      exp.created_by === currentUser.user_id ||
-      currentUser.role === 'Admin'
-    );
+    return exp.user_id === currentUser.user_id;
   }
 
   const netFiltered = filteredIncomeTotal - filteredTotal;

@@ -14,7 +14,7 @@ import {
   createExpenseRecord,
   deleteBillRecord,
   getBillById,
-  getBillsByFamily,
+  getBillsByUser,
   updateBillRecord,
 } from '@/lib/db';
 
@@ -26,7 +26,8 @@ export async function GET() {
     if (!session || !session.family) {
       return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
     }
-    const bills = await getBillsByFamily(session.family.family_id);
+    // Strictly return only the logged-in user's bill reminders
+    const bills = await getBillsByUser(session.user.user_id);
     return NextResponse.json({ bills });
   } catch (error) {
     if (error instanceof FirebasePermissionError) {
@@ -77,7 +78,7 @@ export async function POST(request: Request) {
       created_at: new Date().toISOString(),
     });
 
-    const bills = await getBillsByFamily(session.family.family_id);
+    const bills = await getBillsByUser(session.user.user_id);
     return NextResponse.json({ bills }, { status: 201 });
   } catch (error) {
     console.error('POST /api/bills error:', error);
@@ -100,8 +101,15 @@ export async function PATCH(request: Request) {
     const action = String(body.action || 'pay');
 
     const bill = await getBillById(billId);
-    if (!bill || bill.family_id !== session.family.family_id) {
+    if (!bill) {
       return NextResponse.json({ error: 'Bill reminder not found.' }, { status: 404 });
+    }
+    // Strict per-user ownership check
+    if (bill.created_by !== session.user.user_id) {
+      return NextResponse.json(
+        { error: 'Forbidden: you cannot modify another user\'s bill reminder.' },
+        { status: 403 }
+      );
     }
 
     if (action === 'pay') {
@@ -162,9 +170,17 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'bill_id is required.' }, { status: 400 });
     }
     const bill = await getBillById(billId);
-    if (bill && bill.family_id === session.family.family_id) {
-      await deleteBillRecord(billId);
+    if (!bill) {
+      return NextResponse.json({ error: 'Bill reminder not found.' }, { status: 404 });
     }
+    // Strict per-user ownership check
+    if (bill.created_by !== session.user.user_id) {
+      return NextResponse.json(
+        { error: 'Forbidden: you cannot delete another user\'s bill reminder.' },
+        { status: 403 }
+      );
+    }
+    await deleteBillRecord(billId);
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('DELETE /api/bills error:', error);

@@ -29,7 +29,7 @@ import type {
 export { FirebasePermissionError, checkFirestoreHealth } from './firestore-store';
 
 const C = FIRESTORE_COLLECTIONS;
-const DEMO_DATA_VERSION = 'v5-firebase-complete-pkr';
+const DEMO_DATA_VERSION = 'v6-firebase-strict-user-privacy';
 
 type StoredUserRecord = UserRecord & { password_hash: string };
 type StoredSessionRecord = {
@@ -94,7 +94,6 @@ export async function getFamilyByInviteCode(code: string): Promise<FamilyRecord 
 
 export async function createFamilyRecord(family: FamilyRecord): Promise<void> {
   await setDoc(C.families, family.family_id, family);
-  await ensureCategoryBudgetsForFamily(family.family_id);
 }
 
 export async function updateFamilyRecord(
@@ -157,33 +156,31 @@ export async function deleteSessionRecord(sessionId: string): Promise<void> {
   await deleteDocById(C.sessions, sessionId);
 }
 
-// ==================== EXPENSES & INCOME ====================
+// ==================== STRICT PER-USER EXPENSES & INCOME ====================
 
-export async function getExpensesByFamily(
-  familyId: string,
-  members?: UserRecord[]
+/**
+ * Strictly returns ONLY transactions owned by `userId` (never returns another user's records).
+ */
+export async function getExpensesByUser(
+  user: UserRecord
 ): Promise<ExpenseWithUser[]> {
-  const [rawExpenses, familyMembers] = await Promise.all([
-    queryByField<ExpenseRecord>(C.expenses, 'family_id', familyId),
-    members ? Promise.resolve(members) : getUsersByFamily(familyId),
-  ]);
-
-  const memberMap = new Map(familyMembers.map((m) => [m.user_id, m]));
+  const rawExpenses = await queryByField<ExpenseRecord>(
+    C.expenses,
+    'user_id',
+    user.user_id
+  );
 
   return rawExpenses
-    .map((e) => {
-      const payer = memberMap.get(e.user_id);
-      const creator = memberMap.get(e.created_by);
-      return {
-        ...e,
-        transaction_type: e.transaction_type === 'income' ? 'income' : 'expense',
-        amount: Number(e.amount || 0),
-        is_recurring: Number(e.is_recurring || 0),
-        paid_by_name: payer?.name || 'Former Member',
-        paid_by_color: payer?.avatar_color || '#64748b',
-        created_by_name: creator?.name || 'Former Member',
-      } as ExpenseWithUser;
-    })
+    .filter((e) => e.user_id === user.user_id)
+    .map((e) => ({
+      ...e,
+      transaction_type: e.transaction_type === 'income' ? ('income' as const) : ('expense' as const),
+      amount: Number(e.amount || 0),
+      is_recurring: Number(e.is_recurring || 0),
+      paid_by_name: user.name,
+      paid_by_color: user.avatar_color || '#0d9488',
+      created_by_name: user.name,
+    }))
     .sort((a, b) => {
       if (a.expense_date !== b.expense_date) {
         return a.expense_date < b.expense_date ? 1 : -1;
@@ -211,41 +208,45 @@ export async function deleteExpenseRecord(expenseId: string): Promise<void> {
   await deleteDocById(C.expenses, expenseId);
 }
 
-// ==================== CATEGORY BUDGETS ====================
+// ==================== STRICT PER-USER CATEGORY BUDGETS ====================
 
-function categoryBudgetDocId(familyId: string, category: string): string {
+function categoryBudgetDocId(userId: string, category: string): string {
   const safeCat = category.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-  return `${familyId}__${safeCat}`;
+  return `${userId}__${safeCat}`;
 }
 
-export async function getCategoryBudgetsByFamily(
-  familyId: string
+export async function getCategoryBudgetsByUser(
+  userId: string
 ): Promise<CategoryBudgetRecord[]> {
   const items = await queryByField<CategoryBudgetRecord>(
     C.categoryBudgets,
-    'family_id',
-    familyId
+    'user_id',
+    userId
   );
-  return items.sort((a, b) => a.category.localeCompare(b.category));
+  return items
+    .filter((b) => b.user_id === userId)
+    .sort((a, b) => a.category.localeCompare(b.category));
 }
 
-export async function ensureCategoryBudgetsForFamily(
+export async function ensureCategoryBudgetsForUser(
+  userId: string,
   familyId: string
 ): Promise<CategoryBudgetRecord[]> {
-  const existing = await getCategoryBudgetsByFamily(familyId);
+  const existing = await getCategoryBudgetsByUser(userId);
   const existingCats = new Set(existing.map((b) => b.category));
   const nowIso = new Date().toISOString();
 
   const missingWrites: { collection: string; id: string; data: CategoryBudgetRecord }[] = [];
   for (const cat of EXPENSE_CATEGORIES) {
     if (!existingCats.has(cat)) {
-      const id = categoryBudgetDocId(familyId, cat);
+      const id = categoryBudgetDocId(userId, cat);
       missingWrites.push({
         collection: C.categoryBudgets,
         id,
         data: {
           budget_id: id,
           family_id: familyId,
+          user_id: userId,
           category: cat,
           monthly_limit: DEFAULT_CATEGORY_BUDGETS[cat],
           updated_at: nowIso,
@@ -263,7 +264,8 @@ export async function ensureCategoryBudgetsForFamily(
   return existing;
 }
 
-export async function upsertCategoryBudgets(
+export async function upsertCategoryBudgetsForUser(
+  userId: string,
   familyId: string,
   limits: Record<string, number>
 ): Promise<CategoryBudgetRecord[]> {
@@ -274,13 +276,14 @@ export async function upsertCategoryBudgets(
     if (limits[cat] === undefined) continue;
     const val = Number(limits[cat]);
     if (!Number.isFinite(val) || val < 0) continue;
-    const id = categoryBudgetDocId(familyId, cat);
+    const id = categoryBudgetDocId(userId, cat);
     writes.push({
       collection: C.categoryBudgets,
       id,
       data: {
         budget_id: id,
         family_id: familyId,
+        user_id: userId,
         category: cat as ExpenseCategory,
         monthly_limit: Math.round(val),
         updated_at: nowIso,
@@ -291,18 +294,20 @@ export async function upsertCategoryBudgets(
   if (writes.length > 0) {
     await batchWriteDocs(writes);
   }
-  return getCategoryBudgetsByFamily(familyId);
+  return getCategoryBudgetsByUser(userId);
 }
 
-// ==================== BILL REMINDERS ====================
+// ==================== STRICT PER-USER BILL REMINDERS ====================
 
-export async function getBillsByFamily(familyId: string): Promise<BillReminderRecord[]> {
+export async function getBillsByUser(userId: string): Promise<BillReminderRecord[]> {
   const bills = await queryByField<BillReminderRecord>(
     C.billReminders,
-    'family_id',
-    familyId
+    'created_by',
+    userId
   );
-  return bills.sort((a, b) => a.due_day - b.due_day || a.title.localeCompare(b.title));
+  return bills
+    .filter((b) => b.created_by === userId)
+    .sort((a, b) => a.due_day - b.due_day || a.title.localeCompare(b.title));
 }
 
 export async function getBillById(billId: string): Promise<BillReminderRecord | null> {
@@ -324,17 +329,19 @@ export async function deleteBillRecord(billId: string): Promise<void> {
   await deleteDocById(C.billReminders, billId);
 }
 
-// ==================== SAVINGS GOALS ====================
+// ==================== STRICT PER-USER SAVINGS GOALS ====================
 
-export async function getSavingsGoalsByFamily(
-  familyId: string
+export async function getSavingsGoalsByUser(
+  userId: string
 ): Promise<SavingsGoalRecord[]> {
   const goals = await queryByField<SavingsGoalRecord>(
     C.savingsGoals,
-    'family_id',
-    familyId
+    'user_id',
+    userId
   );
-  return goals.sort((a, b) => (a.created_at > b.created_at ? 1 : -1));
+  return goals
+    .filter((gItem) => gItem.user_id === userId)
+    .sort((a, b) => (a.created_at > b.created_at ? 1 : -1));
 }
 
 export async function getSavingsGoalById(
@@ -358,12 +365,12 @@ export async function deleteSavingsGoalRecord(goalId: string): Promise<void> {
   await deleteDocById(C.savingsGoals, goalId);
 }
 
-// ==================== RECURRING AUTO-SYNC ====================
+// ==================== STRICT PER-USER RECURRING AUTO-SYNC ====================
 
-export async function syncRecurringExpensesForFamily(familyId: string): Promise<number> {
-  const all = await queryByField<ExpenseRecord>(C.expenses, 'family_id', familyId);
+export async function syncRecurringExpensesForUser(userId: string): Promise<number> {
+  const all = await queryByField<ExpenseRecord>(C.expenses, 'user_id', userId);
   const templates = all.filter(
-    (e) => Number(e.is_recurring) === 1 && !e.recurring_parent_id
+    (e) => e.user_id === userId && Number(e.is_recurring) === 1 && !e.recurring_parent_id
   );
   if (templates.length === 0) return 0;
 
@@ -409,8 +416,8 @@ export async function syncRecurringExpensesForFamily(familyId: string): Promise<
           data: {
             expense_id: occId,
             family_id: tpl.family_id,
-            user_id: tpl.user_id,
-            created_by: tpl.created_by,
+            user_id: userId,
+            created_by: userId,
             transaction_type: tpl.transaction_type || 'expense',
             item_name: tpl.item_name,
             category: tpl.category,
@@ -441,7 +448,7 @@ export async function syncRecurringExpensesForFamily(familyId: string): Promise<
   return writes.length;
 }
 
-// ==================== DEMO HOUSEHOLD SEED IN FIRESTORE ====================
+// ==================== DEMO ACCOUNT SEED IN FIRESTORE ====================
 
 export async function ensureDemoHouseholdSeeded(): Promise<void> {
   if (g.__homeLedgerFirebaseSeededVersion === DEMO_DATA_VERSION) {
@@ -482,22 +489,23 @@ export async function ensureDemoHouseholdSeeded(): Promise<void> {
     ).padStart(2, '0')}`;
   };
 
-  // Clear any old demo records before reseeding cleanly
-  const [oldExpIds, oldBillIds, oldGoalIds] = await Promise.all([
+  // Clear old demo records cleanly
+  const [oldExpIds, oldBillIds, oldGoalIds, oldBudgetIds] = await Promise.all([
     queryDocIdsByField(C.expenses, 'family_id', familyId),
     queryDocIdsByField(C.billReminders, 'family_id', familyId),
     queryDocIdsByField(C.savingsGoals, 'family_id', familyId),
+    queryDocIdsByField(C.categoryBudgets, 'family_id', familyId),
   ]);
 
   const deletes = [
     ...oldExpIds.map((id) => ({ collection: C.expenses, id })),
     ...oldBillIds.map((id) => ({ collection: C.billReminders, id })),
     ...oldGoalIds.map((id) => ({ collection: C.savingsGoals, id })),
+    ...oldBudgetIds.map((id) => ({ collection: C.categoryBudgets, id })),
   ];
 
   const writes: { collection: string; id: string; data: object }[] = [];
 
-  // Family
   writes.push({
     collection: C.families,
     id: familyId,
@@ -511,7 +519,6 @@ export async function ensureDemoHouseholdSeeded(): Promise<void> {
     } satisfies FamilyRecord,
   });
 
-  // 4 Demo Users
   const demoUsers: StoredUserRecord[] = [
     {
       user_id: adminId,
@@ -530,7 +537,7 @@ export async function ensureDemoHouseholdSeeded(): Promise<void> {
       email: 'omar@homeledger.app',
       password_hash: demoPass,
       auth_provider: 'email',
-      role: 'Admin',
+      role: 'Member',
       family_id: familyId,
       avatar_color: '#b45309',
       created_at: nowIso,
@@ -562,15 +569,16 @@ export async function ensureDemoHouseholdSeeded(): Promise<void> {
     writes.push({ collection: C.users, id: u.user_id, data: u });
   }
 
-  // Category Budgets
+  // Per-user category budgets for Demo Admin
   for (const cat of EXPENSE_CATEGORIES) {
-    const id = categoryBudgetDocId(familyId, cat);
+    const id = categoryBudgetDocId(adminId, cat);
     writes.push({
       collection: C.categoryBudgets,
       id,
       data: {
         budget_id: id,
         family_id: familyId,
+        user_id: adminId,
         category: cat,
         monthly_limit: DEFAULT_CATEGORY_BUDGETS[cat],
         updated_at: nowIso,
@@ -578,7 +586,8 @@ export async function ensureDemoHouseholdSeeded(): Promise<void> {
     });
   }
 
-  // Recurring + 12+ months history + last 15 days detailed transactions
+  // All primary demo records belong strictly to `adminId` (so Try Demo shows the full dashboard,
+  // while Amina/Omar/Zara or any other registered user have completely separate private data!)
   type SeedTxn = {
     userId: string;
     type: 'expense' | 'income';
@@ -592,170 +601,61 @@ export async function ensureDemoHouseholdSeeded(): Promise<void> {
   const seeds: SeedTxn[] = [];
   const prevYear = currentYear - 1;
 
-  // Recurring monthly templates
   seeds.push(
-    {
-      userId: adminId,
-      type: 'income',
-      item: 'Monthly Salary (Imran)',
-      category: 'Salary',
-      amount: 215000,
-      method: 'Bank Transfer',
-      date: fmtDate(prevYear, 0, 1),
-      recurring: true,
-    },
-    {
-      userId: spouseId,
-      type: 'income',
-      item: 'Freelance & Consulting Income',
-      category: 'Business & Freelance',
-      amount: 65000,
-      method: 'Bank Transfer',
-      date: fmtDate(prevYear, 0, 5),
-      recurring: true,
-    },
-    {
-      userId: adminId,
-      type: 'expense',
-      item: 'Monthly House Rent',
-      category: 'House Rent/Maintenance',
-      amount: 55000,
-      method: 'Bank Transfer',
-      date: fmtDate(prevYear, 0, 2),
-      recurring: true,
-    },
-    {
-      userId: spouseId,
-      type: 'expense',
-      item: 'StormFiber Internet & Home Wi-Fi',
-      category: 'Utility Bills',
-      amount: 4800,
-      method: 'JazzCash/EasyPaisa',
-      date: fmtDate(prevYear, 0, 4),
-      recurring: true,
-    },
-    {
-      userId: adminId,
-      type: 'expense',
-      item: 'School & Academy Tuition Fee',
-      category: 'Education/School Fees',
-      amount: 22000,
-      method: 'Bank Transfer',
-      date: fmtDate(prevYear, 0, 7),
-      recurring: true,
-    }
+    { userId: adminId, type: 'income', item: 'Monthly Salary', category: 'Salary', amount: 215000, method: 'Bank Transfer', date: fmtDate(prevYear, 0, 1), recurring: true },
+    { userId: adminId, type: 'income', item: 'Freelance & Consulting Income', category: 'Business & Freelance', amount: 65000, method: 'Bank Transfer', date: fmtDate(prevYear, 0, 5), recurring: true },
+    { userId: adminId, type: 'expense', item: 'Monthly House Rent', category: 'House Rent/Maintenance', amount: 55000, method: 'Bank Transfer', date: fmtDate(prevYear, 0, 2), recurring: true },
+    { userId: adminId, type: 'expense', item: 'StormFiber Internet & Home Wi-Fi', category: 'Utility Bills', amount: 4800, method: 'JazzCash/EasyPaisa', date: fmtDate(prevYear, 0, 4), recurring: true },
+    { userId: adminId, type: 'expense', item: 'School & Academy Tuition Fee', category: 'Education/School Fees', amount: 22000, method: 'Bank Transfer', date: fmtDate(prevYear, 0, 7), recurring: true }
   );
 
   const addMonthHistory = (y: number, m0: number, isSummer: boolean) => {
     const wave = ((y * 12 + m0) % 4) * 1100;
     const summerElecBoost = isSummer ? 11000 : 0;
     if (m0 % 2 === 0) {
-      seeds.push({
-        userId: sonId,
-        type: 'income',
-        item: 'Part-Time Web Project Payout',
-        category: 'Business & Freelance',
-        amount: 24000 + (m0 % 3) * 4000,
-        method: 'JazzCash/EasyPaisa',
-        date: fmtDate(y, m0, 14),
-      });
+      seeds.push({ userId: adminId, type: 'income', item: 'Bonus & Project Payout', category: 'Business & Freelance', amount: 24000 + (m0 % 3) * 4000, method: 'JazzCash/EasyPaisa', date: fmtDate(y, m0, 14) });
     }
     seeds.push(
-      {
-        userId: spouseId,
-        type: 'expense',
-        item: 'Imtiaz / Metro Monthly Rashan & Atta',
-        category: 'Groceries & Rashan',
-        amount: 28500 + wave,
-        method: 'Card',
-        date: fmtDate(y, m0, 3),
-      },
-      {
-        userId: adminId,
-        type: 'expense',
-        item: 'LESCO Electricity & SNGPL Gas Bill',
-        category: 'Utility Bills',
-        amount: 16500 + summerElecBoost + (m0 % 3) * 1400,
-        method: 'JazzCash/EasyPaisa',
-        date: fmtDate(y, m0, 9),
-      },
-      {
-        userId: sonId,
-        type: 'expense',
-        item: 'PSO Petrol Full Tank & Bike Fuel',
-        category: 'Transport/Fuel',
-        amount: 11200 + (m0 % 3) * 1200,
-        method: 'Card',
-        date: fmtDate(y, m0, 12),
-      },
-      {
-        userId: spouseId,
-        type: 'expense',
-        item: 'Fresh Chicken, Mutton & Sabzi Mandi',
-        category: 'Groceries & Rashan',
-        amount: 11400 + (m0 % 2) * 1300,
-        method: 'Cash',
-        date: fmtDate(y, m0, 15),
-      },
-      {
-        userId: daughterId,
-        type: 'expense',
-        item: 'Family Sunday BBQ & Karahi Dinner',
-        category: 'Dining Out',
-        amount: 7200 + (m0 % 3) * 1200,
-        method: 'Card',
-        date: fmtDate(y, m0, 18),
-      },
-      {
-        userId: adminId,
-        type: 'expense',
-        item: 'Pharmacy, Vitamins & Lab Checkup',
-        category: 'Medical & Health',
-        amount: 4600 + (m0 % 4) * 1100,
-        method: 'Cash',
-        date: fmtDate(y, m0, 21),
-      },
-      {
-        userId: daughterId,
-        type: 'expense',
-        item: 'Clothing, Shoes & Home Essentials',
-        category: 'Miscellaneous',
-        amount: 8500 + (m0 % 3) * 1800,
-        method: 'Card',
-        date: fmtDate(y, m0, 24),
-      }
+      { userId: adminId, type: 'expense', item: 'Imtiaz / Metro Monthly Rashan & Atta', category: 'Groceries & Rashan', amount: 28500 + wave, method: 'Card', date: fmtDate(y, m0, 3) },
+      { userId: adminId, type: 'expense', item: 'LESCO Electricity & SNGPL Gas Bill', category: 'Utility Bills', amount: 16500 + summerElecBoost + (m0 % 3) * 1400, method: 'JazzCash/EasyPaisa', date: fmtDate(y, m0, 9) },
+      { userId: adminId, type: 'expense', item: 'PSO Petrol Full Tank & Commute', category: 'Transport/Fuel', amount: 11200 + (m0 % 3) * 1200, method: 'Card', date: fmtDate(y, m0, 12) },
+      { userId: adminId, type: 'expense', item: 'Fresh Chicken, Mutton & Sabzi Mandi', category: 'Groceries & Rashan', amount: 11400 + (m0 % 2) * 1300, method: 'Cash', date: fmtDate(y, m0, 15) },
+      { userId: adminId, type: 'expense', item: 'Family Sunday BBQ & Karahi Dinner', category: 'Dining Out', amount: 7200 + (m0 % 3) * 1200, method: 'Card', date: fmtDate(y, m0, 18) },
+      { userId: adminId, type: 'expense', item: 'Pharmacy, Vitamins & Lab Checkup', category: 'Medical & Health', amount: 4600 + (m0 % 4) * 1100, method: 'Cash', date: fmtDate(y, m0, 21) },
+      { userId: adminId, type: 'expense', item: 'Clothing, Shoes & Home Essentials', category: 'Miscellaneous', amount: 8500 + (m0 % 3) * 1800, method: 'Card', date: fmtDate(y, m0, 24) }
     );
   };
 
-  for (let m = 0; m < 12; m++) {
-    addMonthHistory(prevYear, m, m >= 4 && m <= 8);
-  }
-  for (let m = 0; m < currentMonth; m++) {
-    addMonthHistory(currentYear, m, m >= 4 && m <= 8);
-  }
+  for (let m = 0; m < 12; m++) addMonthHistory(prevYear, m, m >= 4 && m <= 8);
+  for (let m = 0; m < currentMonth; m++) addMonthHistory(currentYear, m, m >= 4 && m <= 8);
 
-  // Recent 14 days detailed daily entries including Today
   const recentCatalog: Omit<SeedTxn, 'date'>[] = [
-    { userId: spouseId, type: 'expense', item: 'Fresh Milk, Dahi & Breakfast Bakery', category: 'Groceries & Rashan', amount: 1850, method: 'Cash' },
+    { userId: adminId, type: 'expense', item: 'Fresh Milk, Dahi & Breakfast Bakery', category: 'Groceries & Rashan', amount: 1850, method: 'Cash' },
     { userId: adminId, type: 'expense', item: 'PSO Hi-Octane Petrol Refill', category: 'Transport/Fuel', amount: 4800, method: 'Card' },
-    { userId: daughterId, type: 'expense', item: 'Evening Chai, Samosa & Fruit Chaat', category: 'Dining Out', amount: 1450, method: 'JazzCash/EasyPaisa' },
-    { userId: spouseId, type: 'expense', item: 'Fresh Sabzi & Fruit Mandi Haul', category: 'Groceries & Rashan', amount: 3900, method: 'Cash' },
-    { userId: sonId, type: 'income', item: 'Freelance UI Design Milestone', category: 'Business & Freelance', amount: 32000, method: 'Bank Transfer' },
+    { userId: adminId, type: 'expense', item: 'Evening Chai, Samosa & Fruit Chaat', category: 'Dining Out', amount: 1450, method: 'JazzCash/EasyPaisa' },
+    { userId: adminId, type: 'expense', item: 'Fresh Sabzi & Fruit Mandi Haul', category: 'Groceries & Rashan', amount: 3900, method: 'Cash' },
+    { userId: adminId, type: 'income', item: 'Freelance UI Design Milestone', category: 'Business & Freelance', amount: 32000, method: 'Bank Transfer' },
     { userId: adminId, type: 'expense', item: 'Metro Cash & Carry Weekly Rashan', category: 'Groceries & Rashan', amount: 18500, method: 'Card' },
-    { userId: daughterId, type: 'expense', item: 'Dental Checkup & Pharmacy Medicines', category: 'Medical & Health', amount: 5400, method: 'Card' },
-    { userId: sonId, type: 'expense', item: 'Family Mutton Karahi & Garlic Naan', category: 'Dining Out', amount: 7400, method: 'Card' },
+    { userId: adminId, type: 'expense', item: 'Dental Checkup & Pharmacy Medicines', category: 'Medical & Health', amount: 5400, method: 'Card' },
+    { userId: adminId, type: 'expense', item: 'Family Mutton Karahi & Garlic Naan', category: 'Dining Out', amount: 7400, method: 'Card' },
     { userId: adminId, type: 'expense', item: 'LESCO Electricity & SNGPL Gas Bill', category: 'Utility Bills', amount: 21500, method: 'JazzCash/EasyPaisa' },
-    { userId: daughterId, type: 'expense', item: 'Exam Prep Guides & Stationery', category: 'Education/School Fees', amount: 4200, method: 'Cash' },
-    { userId: sonId, type: 'expense', item: 'Car Wash & Engine Oil Service', category: 'Transport/Fuel', amount: 4600, method: 'Cash' },
-    { userId: spouseId, type: 'expense', item: 'Home Cleaning & Kitchen Supplies', category: 'Miscellaneous', amount: 5200, method: 'Card' },
+    { userId: adminId, type: 'expense', item: 'Exam Prep Guides & Stationery', category: 'Education/School Fees', amount: 4200, method: 'Cash' },
+    { userId: adminId, type: 'expense', item: 'Car Wash & Engine Oil Service', category: 'Transport/Fuel', amount: 4600, method: 'Cash' },
+    { userId: adminId, type: 'expense', item: 'Home Cleaning & Kitchen Supplies', category: 'Miscellaneous', amount: 5200, method: 'Card' },
     { userId: adminId, type: 'expense', item: 'Weekend Family Pizza & Desserts', category: 'Dining Out', amount: 5600, method: 'Card' },
-    { userId: spouseId, type: 'expense', item: 'Whole Wheat Atta, Eggs & Fruits', category: 'Groceries & Rashan', amount: 7200, method: 'Cash' },
+    { userId: adminId, type: 'expense', item: 'Whole Wheat Atta, Eggs & Fruits', category: 'Groceries & Rashan', amount: 7200, method: 'Cash' },
   ];
   const dayOffsets = [0, 0, 0, 1, 1, 2, 2, 3, 4, 5, 6, 7, 9, 11];
   recentCatalog.forEach((entry, idx) => {
     const offset = dayOffsets[idx] ?? idx;
     seeds.push({ ...entry, date: offset === 0 ? todayIso : daysAgo(offset) });
   });
+
+  // Give Amina (2nd demo user) her own tiny separate private entries so testing login switching shows strict isolation!
+  seeds.push(
+    { userId: spouseId, type: 'income', item: 'Amina Private Consulting Income', category: 'Business & Freelance', amount: 75000, method: 'Bank Transfer', date: todayIso },
+    { userId: spouseId, type: 'expense', item: 'Amina Personal Groceries', category: 'Groceries & Rashan', amount: 4200, method: 'Cash', date: todayIso }
+  );
 
   for (const s of seeds) {
     const expId = `exp-${crypto.randomUUID()}`;
@@ -782,7 +682,7 @@ export async function ensureDemoHouseholdSeeded(): Promise<void> {
     });
   }
 
-  // Upcoming Monthly Bills
+  // Upcoming Monthly Bills owned by adminId
   const demoBills = [
     { title: 'House Rent (Monthly)', category: 'House Rent/Maintenance', amount: 55000, method: 'Bank Transfer', dueDay: 2, paidMonth: currentMonthKey },
     { title: 'WASA Water & Society Maintenance', category: 'Utility Bills', amount: 4200, method: 'JazzCash/EasyPaisa', dueDay: 10, paidMonth: null },
@@ -810,7 +710,7 @@ export async function ensureDemoHouseholdSeeded(): Promise<void> {
     });
   }
 
-  // Family Savings Goals
+  // Family Savings Goals owned by adminId
   const demoGoals = [
     { title: 'Emergency Medical & Rainy-Day Fund', target: 500000, current: 345000, targetDate: `${currentYear + 1}-06-30`, tag: 'Emergency Fund' },
     { title: 'Home Kitchen & Solar Renovation', target: 450000, current: 215000, targetDate: `${currentYear + 1}-12-31`, tag: 'Home Renovation' },
@@ -824,6 +724,7 @@ export async function ensureDemoHouseholdSeeded(): Promise<void> {
       data: {
         goal_id: goalId,
         family_id: familyId,
+        user_id: adminId,
         title: gItem.title,
         target_amount: gItem.target,
         current_amount: gItem.current,
@@ -835,7 +736,6 @@ export async function ensureDemoHouseholdSeeded(): Promise<void> {
     });
   }
 
-  // Mark seeded version
   writes.push({
     collection: C.appMeta,
     id: 'demo_version',
@@ -843,6 +743,6 @@ export async function ensureDemoHouseholdSeeded(): Promise<void> {
   });
 
   await batchWriteDocs(writes, deletes);
-  await syncRecurringExpensesForFamily(familyId);
+  await syncRecurringExpensesForUser(adminId);
   g.__homeLedgerFirebaseSeededVersion = DEMO_DATA_VERSION;
 }

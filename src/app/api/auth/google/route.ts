@@ -17,7 +17,14 @@ export async function POST(request: Request) {
 
     if (body.demo === true) {
       await ensureDemoHouseholdSeeded();
-      const demoEmail = String(body.demoEmail || 'demo@homeledger.app').toLowerCase();
+      const allowedDemoEmails = ['demo@homeledger.app', 'omar@homeledger.app'];
+      const demoEmail = String(body.demoEmail || 'demo@homeledger.app').trim().toLowerCase();
+      if (!allowedDemoEmails.includes(demoEmail)) {
+        return NextResponse.json(
+          { error: 'Invalid demo account requested.' },
+          { status: 403 }
+        );
+      }
       const demoUser = await getUserByEmail(demoEmail);
       if (!demoUser) {
         return NextResponse.json(
@@ -42,6 +49,16 @@ export async function POST(request: Request) {
     }
 
     let user = await getUserByEmail(email);
+
+    if (user && user.auth_provider === 'email') {
+      return NextResponse.json(
+        {
+          error:
+            'This account is protected with a password. Please sign in using Email & Password.',
+        },
+        { status: 403 }
+      );
+    }
 
     if (!user) {
       const userId = `usr-${crypto.randomUUID()}`;

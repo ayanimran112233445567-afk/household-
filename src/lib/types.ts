@@ -54,6 +54,7 @@ export interface ExpenseWithUser extends ExpenseRecord {
 export interface CategoryBudgetRecord {
   budget_id: string;
   family_id: string;
+  user_id: string;
   category: ExpenseCategory;
   monthly_limit: number;
   updated_at: string;
@@ -85,6 +86,7 @@ export interface BillReminderRecord {
 export interface SavingsGoalRecord {
   goal_id: string;
   family_id: string;
+  user_id: string;
   title: string;
   target_amount: number;
   current_amount: number;

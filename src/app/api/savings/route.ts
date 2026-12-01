@@ -6,7 +6,7 @@ import {
   createSavingsGoalRecord,
   deleteSavingsGoalRecord,
   getSavingsGoalById,
-  getSavingsGoalsByFamily,
+  getSavingsGoalsByUser,
   updateSavingsGoalRecord,
 } from '@/lib/db';
 
@@ -18,7 +18,8 @@ export async function GET() {
     if (!session || !session.family) {
       return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
     }
-    const goals = await getSavingsGoalsByFamily(session.family.family_id);
+    // Strictly return only the logged-in user's savings goals
+    const goals = await getSavingsGoalsByUser(session.user.user_id);
     return NextResponse.json({ goals });
   } catch (error) {
     if (error instanceof FirebasePermissionError) {
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
     const targetAmount = Number(body.target_amount);
     const currentAmount = Math.max(0, Number(body.current_amount || 0));
     const targetDate = body.target_date ? String(body.target_date).trim() : null;
-    const categoryTag = String(body.category_tag || 'Family Goal').trim();
+    const categoryTag = String(body.category_tag || 'Personal Goal').trim();
 
     if (!title) {
       return NextResponse.json({ error: 'Goal title is required.' }, { status: 400 });
@@ -56,6 +57,7 @@ export async function POST(request: Request) {
     await createSavingsGoalRecord({
       goal_id: `goal-${crypto.randomUUID()}`,
       family_id: session.family.family_id,
+      user_id: session.user.user_id,
       title,
       target_amount: Math.round(targetAmount),
       current_amount: Math.round(currentAmount),
@@ -65,7 +67,7 @@ export async function POST(request: Request) {
       updated_at: nowIso,
     });
 
-    const goals = await getSavingsGoalsByFamily(session.family.family_id);
+    const goals = await getSavingsGoalsByUser(session.user.user_id);
     return NextResponse.json({ goals }, { status: 201 });
   } catch (error) {
     console.error('POST /api/savings error:', error);
@@ -86,8 +88,15 @@ export async function PATCH(request: Request) {
     const body = await request.json();
     const goalId = String(body.goal_id || '');
     const existing = await getSavingsGoalById(goalId);
-    if (!existing || existing.family_id !== session.family.family_id) {
+    if (!existing) {
       return NextResponse.json({ error: 'Savings goal not found.' }, { status: 404 });
+    }
+    // Strict per-user ownership check
+    if (existing.user_id !== session.user.user_id) {
+      return NextResponse.json(
+        { error: 'Forbidden: you cannot modify another user\'s savings goal.' },
+        { status: 403 }
+      );
     }
 
     let nextCurrent = Number(existing.current_amount);
@@ -115,7 +124,7 @@ export async function PATCH(request: Request) {
       updated_at: new Date().toISOString(),
     });
 
-    const goals = await getSavingsGoalsByFamily(session.family.family_id);
+    const goals = await getSavingsGoalsByUser(session.user.user_id);
     return NextResponse.json({ goals });
   } catch (error) {
     console.error('PATCH /api/savings error:', error);
@@ -138,9 +147,17 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: 'goal_id is required.' }, { status: 400 });
     }
     const existing = await getSavingsGoalById(goalId);
-    if (existing && existing.family_id === session.family.family_id) {
-      await deleteSavingsGoalRecord(goalId);
+    if (!existing) {
+      return NextResponse.json({ error: 'Savings goal not found.' }, { status: 404 });
     }
+    // Strict per-user ownership check
+    if (existing.user_id !== session.user.user_id) {
+      return NextResponse.json(
+        { error: 'Forbidden: you cannot delete another user\'s savings goal.' },
+        { status: 403 }
+      );
+    }
+    await deleteSavingsGoalRecord(goalId);
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('DELETE /api/savings error:', error);

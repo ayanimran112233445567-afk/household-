@@ -9,11 +9,11 @@ import { getSessionPayload } from '@/lib/auth';
 import {
   FirebasePermissionError,
   createExpenseRecord,
-  ensureCategoryBudgetsForFamily,
-  getBillsByFamily,
-  getExpensesByFamily,
-  getSavingsGoalsByFamily,
-  syncRecurringExpensesForFamily,
+  ensureCategoryBudgetsForUser,
+  getBillsByUser,
+  getExpensesByUser,
+  getSavingsGoalsByUser,
+  syncRecurringExpensesForUser,
 } from '@/lib/db';
 import { computeAnalyticsSummary } from '@/lib/analytics';
 import type { ExpenseRecord } from '@/lib/types';
@@ -28,17 +28,18 @@ export async function GET(request: Request) {
     }
     if (!session.family) {
       return NextResponse.json(
-        { error: 'Please create or join a family workspace first.' },
+        { error: 'Please create or join a workspace first.' },
         { status: 400 }
       );
     }
 
+    const userId = session.user.user_id;
     const familyId = session.family.family_id;
 
-    await syncRecurringExpensesForFamily(familyId);
+    // Strictly sync & fetch ONLY the authenticated user's own records
+    await syncRecurringExpensesForUser(userId);
 
     const { searchParams } = new URL(request.url);
-    const memberId = searchParams.get('memberId') || '';
     const category = searchParams.get('category') || '';
     const paymentMethod = searchParams.get('paymentMethod') || '';
     const transactionType = searchParams.get('transactionType') || '';
@@ -56,17 +57,17 @@ export async function GET(request: Request) {
     const rangeStart = searchParams.get('rangeStart') || undefined;
     const rangeEnd = searchParams.get('rangeEnd') || undefined;
 
-    const [allExpenses, categoryBudgets, bills, savingsGoals] = await Promise.all([
-      getExpensesByFamily(familyId, session.members),
-      ensureCategoryBudgetsForFamily(familyId),
-      getBillsByFamily(familyId),
-      getSavingsGoalsByFamily(familyId),
+    const [allUserExpenses, categoryBudgets, bills, savingsGoals] = await Promise.all([
+      getExpensesByUser(session.user),
+      ensureCategoryBudgetsForUser(userId, familyId),
+      getBillsByUser(userId),
+      getSavingsGoalsByUser(userId),
     ]);
 
     const summary = computeAnalyticsSummary({
-      allExpenses,
+      allExpenses: allUserExpenses,
       family: session.family,
-      members: session.members,
+      members: [session.user],
       categoryBudgets,
       savingsGoals,
       selectedDate,
@@ -78,8 +79,7 @@ export async function GET(request: Request) {
       rangeEnd,
     });
 
-    const filtered = allExpenses.filter((e) => {
-      if (memberId && e.user_id !== memberId) return false;
+    const filtered = allUserExpenses.filter((e) => {
       if (category && e.category !== category) return false;
       if (paymentMethod && e.payment_method !== paymentMethod) return false;
       if (transactionType && e.transaction_type !== transactionType) return false;
@@ -89,8 +89,7 @@ export async function GET(request: Request) {
       if (
         search &&
         !e.item_name.toLowerCase().includes(search) &&
-        !e.category.toLowerCase().includes(search) &&
-        !e.paid_by_name.toLowerCase().includes(search)
+        !e.category.toLowerCase().includes(search)
       ) {
         return false;
       }
@@ -119,12 +118,12 @@ export async function GET(request: Request) {
       expenses: filtered,
       filteredTotal: filteredExpenseTotal,
       filteredIncomeTotal,
-      totalCount: allExpenses.length,
+      totalCount: allUserExpenses.length,
       summary,
       bills,
       savingsGoals,
       family: session.family,
-      members: session.members,
+      members: [session.user],
     });
   } catch (error) {
     console.error('GET /api/expenses error:', error);
@@ -132,7 +131,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: error.message, code: error.code }, { status: 503 });
     }
     return NextResponse.json(
-      { error: 'Failed to load transactions from Firebase.' },
+      { error: 'Failed to load your transactions from Firebase.' },
       { status: 500 }
     );
   }
@@ -146,7 +145,7 @@ export async function POST(request: Request) {
     }
     if (!session.family) {
       return NextResponse.json(
-        { error: 'Join or create a family workspace before logging transactions.' },
+        { error: 'Set up your workspace before logging transactions.' },
         { status: 400 }
       );
     }
@@ -160,7 +159,6 @@ export async function POST(request: Request) {
     ).trim();
     const paymentMethod = String(body.payment_method || 'Cash').trim();
     const expenseDate = String(body.expense_date || getTodayISO()).trim();
-    const paidByUserId = String(body.user_id || session.user.user_id).trim();
     const isRecurring = Boolean(body.is_recurring);
 
     if (!Number.isFinite(amount) || amount <= 0) {
@@ -192,22 +190,16 @@ export async function POST(request: Request) {
       );
     }
 
-    const memberCheck = session.members.find((m) => m.user_id === paidByUserId);
-    if (!memberCheck) {
-      return NextResponse.json(
-        { error: 'Selected family member does not belong to your household.' },
-        { status: 403 }
-      );
-    }
-
+    // Strict ownership: always bind transaction exclusively to the logged-in user
+    const ownerId = session.user.user_id;
     const expenseId = `exp-${crypto.randomUUID()}`;
     const nowIso = new Date().toISOString();
 
     const record: ExpenseRecord = {
       expense_id: expenseId,
       family_id: session.family.family_id,
-      user_id: paidByUserId,
-      created_by: session.user.user_id,
+      user_id: ownerId,
+      created_by: ownerId,
       transaction_type: transactionType,
       item_name: itemName,
       category: category as ExpenseRecord['category'],
@@ -224,15 +216,15 @@ export async function POST(request: Request) {
     await createExpenseRecord(record);
 
     if (isRecurring) {
-      await syncRecurringExpensesForFamily(session.family.family_id);
+      await syncRecurringExpensesForUser(ownerId);
     }
 
     return NextResponse.json(
       {
         expense: {
           ...record,
-          paid_by_name: memberCheck.name,
-          paid_by_color: memberCheck.avatar_color,
+          paid_by_name: session.user.name,
+          paid_by_color: session.user.avatar_color,
           created_by_name: session.user.name,
         },
       },
