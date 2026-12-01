@@ -16,12 +16,15 @@ import {
   computeDateRangeFromPreset,
   getTodayISO,
   type DateRangePresetKey,
+  type TransactionType,
 } from '@/lib/constants';
 import type {
   AnalyticsSummary,
   AuthSessionPayload,
+  BillReminderRecord,
   ExpenseWithUser,
   FamilyRecord,
+  SavingsGoalRecord,
   UserRecord,
 } from '@/lib/types';
 import AuthScreen from './AuthScreen';
@@ -39,6 +42,7 @@ const DEFAULT_FILTERS: ExpenseFilters = {
   memberId: '',
   category: '',
   paymentMethod: '',
+  transactionType: '',
   startDate: '',
   endDate: '',
   search: '',
@@ -59,6 +63,9 @@ export default function HomeExpenseApp({
   const [expenses, setExpenses] = useState<ExpenseWithUser[]>([]);
   const [allExpensesForReports, setAllExpensesForReports] = useState<ExpenseWithUser[]>([]);
   const [filteredTotal, setFilteredTotal] = useState(0);
+  const [filteredIncomeTotal, setFilteredIncomeTotal] = useState(0);
+  const [bills, setBills] = useState<BillReminderRecord[]>([]);
+  const [savingsGoals, setSavingsGoals] = useState<SavingsGoalRecord[]>([]);
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
   const [syncing, setSyncing] = useState(false);
 
@@ -136,11 +143,13 @@ export default function HomeExpenseApp({
   // Quick Add / Edit Modal
   const [modalOpen, setModalOpen] = useState(false);
   const [modalDefaultDate, setModalDefaultDate] = useState<string | undefined>(undefined);
+  const [modalDefaultType, setModalDefaultType] = useState<TransactionType>('expense');
   const [editingExpense, setEditingExpense] = useState<ExpenseWithUser | null>(null);
 
-  function openQuickAdd(dateOverride?: string) {
+  function openQuickAdd(dateOverride?: string, typeOverride: TransactionType = 'expense') {
     setEditingExpense(null);
     setModalDefaultDate(dateOverride);
+    setModalDefaultType(typeOverride);
     setModalOpen(true);
   }
 
@@ -186,6 +195,7 @@ export default function HomeExpenseApp({
         if (filters.memberId) params.set('memberId', filters.memberId);
         if (filters.category) params.set('category', filters.category);
         if (filters.paymentMethod) params.set('paymentMethod', filters.paymentMethod);
+        if (filters.transactionType) params.set('transactionType', filters.transactionType);
         if (filters.startDate) params.set('startDate', filters.startDate);
         if (filters.endDate) params.set('endDate', filters.endDate);
         if (filters.search) params.set('search', filters.search);
@@ -206,6 +216,9 @@ export default function HomeExpenseApp({
         const data = await res.json();
         setExpenses(data.expenses || []);
         setFilteredTotal(data.filteredTotal || 0);
+        setFilteredIncomeTotal(data.filteredIncomeTotal || 0);
+        setBills(data.bills || []);
+        setSavingsGoals(data.savingsGoals || []);
         setSummary(data.summary || null);
         if (data.family) setFamily(data.family);
         if (data.members) setMembers(data.members);
@@ -214,6 +227,7 @@ export default function HomeExpenseApp({
           filters.memberId ||
           filters.category ||
           filters.paymentMethod ||
+          filters.transactionType ||
           filters.startDate ||
           filters.endDate ||
           filters.search ||
@@ -527,6 +541,8 @@ export default function HomeExpenseApp({
                   summary={summary}
                   family={family}
                   currentUser={user}
+                  bills={bills}
+                  savingsGoals={savingsGoals}
                   selectedDate={selectedDate}
                   selectedWeekDate={selectedWeekDate}
                   selectedMonth={selectedMonth}
@@ -540,13 +556,19 @@ export default function HomeExpenseApp({
                   onChangeWeekDate={handleSyncWeekDate}
                   onChangeMonth={handleSyncMonth}
                   onChangeYear={handleSyncYear}
-                  onQuickAdd={(dateOverride) => openQuickAdd(dateOverride)}
+                  onQuickAdd={(dateOverride, typeOverride) =>
+                    openQuickAdd(dateOverride, typeOverride || 'expense')
+                  }
                   onEditExpense={(exp) => {
                     setEditingExpense(exp);
                     setModalOpen(true);
                   }}
                   onDeleteExpense={handleDeleteExpense}
                   onFilterByMember={handleFilterByMember}
+                  onRefreshWithToast={(msg) => {
+                    showToast(msg);
+                    loadExpensesAndSummary();
+                  }}
                 />
               )}
 
@@ -554,16 +576,16 @@ export default function HomeExpenseApp({
                 <ExpensesTab
                   expenses={expenses}
                   filteredTotal={filteredTotal}
+                  filteredIncomeTotal={filteredIncomeTotal}
                   family={family}
                   members={members}
                   currentUser={user}
                   filters={filters}
                   onChangeFilters={setFilters}
                   onResetFilters={() => setFilters(DEFAULT_FILTERS)}
-                  onQuickAdd={() => {
-                    setEditingExpense(null);
-                    setModalOpen(true);
-                  }}
+                  onQuickAdd={(typeOverride) =>
+                    openQuickAdd(undefined, typeOverride || 'expense')
+                  }
                   onEditExpense={(exp) => {
                     setEditingExpense(exp);
                     setModalOpen(true);
@@ -679,7 +701,7 @@ export default function HomeExpenseApp({
         </div>
       </nav>
 
-      {/* Quick Add / Edit Expense Modal */}
+      {/* Quick Add / Edit Expense & Income Modal */}
       <ExpenseModal
         open={modalOpen}
         onClose={() => {
@@ -695,6 +717,7 @@ export default function HomeExpenseApp({
         members={members}
         currency={family.currency}
         defaultDate={modalDefaultDate}
+        defaultType={modalDefaultType}
         editingExpense={editingExpense}
       />
 

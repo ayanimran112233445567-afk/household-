@@ -32,18 +32,20 @@ export async function GET(request: Request) {
     await syncRecurringExpensesForFamily(familyId);
 
     const { searchParams } = new URL(request.url);
-    const scope = searchParams.get('scope') || 'monthly'; // monthly | yearly | custom
+    const scope = searchParams.get('scope') || 'monthly';
     const month = searchParams.get('month') || new Date().toISOString().slice(0, 7);
     const year = searchParams.get('year') || String(new Date().getFullYear());
     const startDate = searchParams.get('startDate') || '';
     const endDate = searchParams.get('endDate') || '';
     const memberId = searchParams.get('memberId') || '';
     const category = searchParams.get('category') || '';
+    const transactionType = searchParams.get('transactionType') || '';
     const format = searchParams.get('format') === 'xls' ? 'xls' : 'csv';
 
     const rows = await queryAll<ExpenseWithUser>(
       `SELECT
         e.*,
+        COALESCE(e.transaction_type, 'expense') AS transaction_type,
         COALESCE(u.name, 'Former Member') AS paid_by_name,
         COALESCE(u.avatar_color, '#64748b') AS paid_by_color,
         COALESCE(cu.name, 'Former Member') AS created_by_name
@@ -64,15 +66,29 @@ export async function GET(request: Request) {
       }
       if (memberId && e.user_id !== memberId) return false;
       if (category && e.category !== category) return false;
+      if (transactionType && e.transaction_type !== transactionType) return false;
       return true;
     });
 
-    const total =
+    const totalExpenses =
       Math.round(
-        (filtered.reduce((sum, r) => sum + Number(r.amount || 0), 0) +
+        (filtered
+          .filter((r) => r.transaction_type !== 'income')
+          .reduce((sum, r) => sum + Number(r.amount || 0), 0) +
           Number.EPSILON) *
           100
       ) / 100;
+
+    const totalIncome =
+      Math.round(
+        (filtered
+          .filter((r) => r.transaction_type === 'income')
+          .reduce((sum, r) => sum + Number(r.amount || 0), 0) +
+          Number.EPSILON) *
+          100
+      ) / 100;
+
+    const netBalance = Math.round((totalIncome - totalExpenses + Number.EPSILON) * 100) / 100;
 
     const safeFamilySlug = session.family.family_name
       .toLowerCase()
@@ -91,6 +107,7 @@ export async function GET(request: Request) {
           (r) => `
         <Row>
           <Cell><Data ss:Type="String">${xmlEscape(r.expense_date)}</Data></Cell>
+          <Cell><Data ss:Type="String">${r.transaction_type === 'income' ? 'Income' : 'Expense'}</Data></Cell>
           <Cell><Data ss:Type="String">${xmlEscape(r.item_name)}</Data></Cell>
           <Cell><Data ss:Type="String">${xmlEscape(r.category)}</Data></Cell>
           <Cell><Data ss:Type="Number">${Number(r.amount).toFixed(2)}</Data></Cell>
@@ -116,24 +133,48 @@ export async function GET(request: Request) {
       <Interior ss:Color="#F0FDFA" ss:Pattern="Solid"/>
     </Style>
   </Styles>
-  <Worksheet ss:Name="Family Expenses">
+  <Worksheet ss:Name="Family Budget Report">
     <Table>
       <Row>
         <Cell ss:StyleID="Header"><Data ss:Type="String">Date</Data></Cell>
-        <Cell ss:StyleID="Header"><Data ss:Type="String">Item / Note</Data></Cell>
+        <Cell ss:StyleID="Header"><Data ss:Type="String">Type</Data></Cell>
+        <Cell ss:StyleID="Header"><Data ss:Type="String">Title / Description</Data></Cell>
         <Cell ss:StyleID="Header"><Data ss:Type="String">Category</Data></Cell>
         <Cell ss:StyleID="Header"><Data ss:Type="String">Amount</Data></Cell>
         <Cell ss:StyleID="Header"><Data ss:Type="String">Currency</Data></Cell>
-        <Cell ss:StyleID="Header"><Data ss:Type="String">Paid By</Data></Cell>
+        <Cell ss:StyleID="Header"><Data ss:Type="String">Member</Data></Cell>
         <Cell ss:StyleID="Header"><Data ss:Type="String">Payment Method</Data></Cell>
         <Cell ss:StyleID="Header"><Data ss:Type="String">Recurring</Data></Cell>
       </Row>
       ${xmlRows}
       <Row>
-        <Cell ss:StyleID="Total"><Data ss:Type="String">TOTAL (${filtered.length} entries)</Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="String">TOTAL INCOME</Data></Cell>
         <Cell ss:StyleID="Total"><Data ss:Type="String"></Data></Cell>
         <Cell ss:StyleID="Total"><Data ss:Type="String"></Data></Cell>
-        <Cell ss:StyleID="Total"><Data ss:Type="Number">${total.toFixed(2)}</Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="String"></Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="Number">${totalIncome.toFixed(2)}</Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="String">${xmlEscape(session.family.currency)}</Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="String"></Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="String"></Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="String"></Data></Cell>
+      </Row>
+      <Row>
+        <Cell ss:StyleID="Total"><Data ss:Type="String">TOTAL EXPENSES</Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="String"></Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="String"></Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="String"></Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="Number">${totalExpenses.toFixed(2)}</Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="String">${xmlEscape(session.family.currency)}</Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="String"></Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="String"></Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="String"></Data></Cell>
+      </Row>
+      <Row>
+        <Cell ss:StyleID="Total"><Data ss:Type="String">NET BALANCE (${filtered.length} entries)</Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="String"></Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="String"></Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="String"></Data></Cell>
+        <Cell ss:StyleID="Total"><Data ss:Type="Number">${netBalance.toFixed(2)}</Data></Cell>
         <Cell ss:StyleID="Total"><Data ss:Type="String">${xmlEscape(session.family.currency)}</Data></Cell>
         <Cell ss:StyleID="Total"><Data ss:Type="String"></Data></Cell>
         <Cell ss:StyleID="Total"><Data ss:Type="String"></Data></Cell>
@@ -147,18 +188,19 @@ export async function GET(request: Request) {
         status: 200,
         headers: {
           'Content-Type': 'application/vnd.ms-excel; charset=utf-8',
-          'Content-Disposition': `attachment; filename="${safeFamilySlug}-expenses-${periodLabel}.xls"`,
+          'Content-Disposition': `attachment; filename="${safeFamilySlug}-budget-${periodLabel}.xls"`,
         },
       });
     }
 
     const headers = [
       'Date',
-      'Item / Note',
+      'Type',
+      'Title / Description',
       'Category',
       'Amount',
       'Currency',
-      'Paid By',
+      'Member',
       'Payment Method',
       'Recurring',
     ];
@@ -167,6 +209,7 @@ export async function GET(request: Request) {
       ...filtered.map((r) =>
         [
           r.expense_date,
+          r.transaction_type === 'income' ? 'Income' : 'Expense',
           r.item_name,
           r.category,
           Number(r.amount).toFixed(2),
@@ -178,11 +221,18 @@ export async function GET(request: Request) {
           .map(csvEscape)
           .join(',')
       ),
+      ['TOTAL INCOME', '', '', '', totalIncome.toFixed(2), session.family.currency, '', '', '']
+        .map(csvEscape)
+        .join(','),
+      ['TOTAL EXPENSES', '', '', '', totalExpenses.toFixed(2), session.family.currency, '', '', '']
+        .map(csvEscape)
+        .join(','),
       [
-        `TOTAL (${filtered.length} items)`,
+        `NET BALANCE (${filtered.length} entries)`,
         '',
         '',
-        total.toFixed(2),
+        '',
+        netBalance.toFixed(2),
         session.family.currency,
         '',
         '',
@@ -192,20 +242,19 @@ export async function GET(request: Request) {
         .join(','),
     ];
 
-    // Prepend UTF-8 BOM for clean Excel opening
     const csvContent = `\uFEFF${lines.join('\r\n')}`;
 
     return new NextResponse(csvContent, {
       status: 200,
       headers: {
         'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="${safeFamilySlug}-expenses-${periodLabel}.csv"`,
+        'Content-Disposition': `attachment; filename="${safeFamilySlug}-budget-${periodLabel}.csv"`,
       },
     });
   } catch (error) {
     console.error('Export error:', error);
     return NextResponse.json(
-      { error: 'Failed to export expenses.' },
+      { error: 'Failed to export report.' },
       { status: 500 }
     );
   }

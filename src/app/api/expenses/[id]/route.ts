@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { EXPENSE_CATEGORIES, PAYMENT_METHODS } from '@/lib/constants';
+import { ALL_CATEGORIES, PAYMENT_METHODS } from '@/lib/constants';
 import { getSessionPayload } from '@/lib/auth';
 import { execute, queryOne } from '@/lib/db';
 
@@ -19,6 +19,7 @@ export async function PATCH(
       family_id: string;
       user_id: string;
       created_by: string;
+      transaction_type: string;
       item_name: string;
       category: string;
       amount: number;
@@ -31,10 +32,9 @@ export async function PATCH(
     );
 
     if (!existing) {
-      return NextResponse.json({ error: 'Expense not found.' }, { status: 404 });
+      return NextResponse.json({ error: 'Transaction not found.' }, { status: 404 });
     }
 
-    // Ownership security rule: user can edit their own logged entries (or Admin)
     const canModify =
       existing.user_id === session.user.user_id ||
       existing.created_by === session.user.user_id ||
@@ -42,7 +42,7 @@ export async function PATCH(
 
     if (!canModify) {
       return NextResponse.json(
-        { error: 'You can only edit expenses that you logged or paid for.' },
+        { error: 'You can only edit entries that you logged or paid for.' },
         { status: 403 }
       );
     }
@@ -54,6 +54,12 @@ export async function PATCH(
       body.item_name !== undefined
         ? String(body.item_name).trim()
         : existing.item_name;
+    const transactionType =
+      body.transaction_type !== undefined
+        ? body.transaction_type === 'income'
+          ? 'income'
+          : 'expense'
+        : existing.transaction_type || 'expense';
     const category =
       body.category !== undefined ? String(body.category).trim() : existing.category;
     const paymentMethod =
@@ -79,11 +85,11 @@ export async function PATCH(
     }
     if (!itemName) {
       return NextResponse.json(
-        { error: 'Item name cannot be empty.' },
+        { error: 'Title cannot be empty.' },
         { status: 400 }
       );
     }
-    if (!EXPENSE_CATEGORIES.includes(category as (typeof EXPENSE_CATEGORIES)[number])) {
+    if (!ALL_CATEGORIES.includes(category as (typeof ALL_CATEGORIES)[number])) {
       return NextResponse.json({ error: 'Invalid category.' }, { status: 400 });
     }
     if (!PAYMENT_METHODS.includes(paymentMethod as (typeof PAYMENT_METHODS)[number])) {
@@ -96,18 +102,19 @@ export async function PATCH(
     );
     if (!memberCheck) {
       return NextResponse.json(
-        { error: 'Selected payer is not in this family workspace.' },
+        { error: 'Selected member is not in this family workspace.' },
         { status: 403 }
       );
     }
 
     await execute(
       `UPDATE expenses
-       SET user_id = ?, item_name = ?, category = ?, amount = ?,
+       SET user_id = ?, transaction_type = ?, item_name = ?, category = ?, amount = ?,
            payment_method = ?, expense_date = ?, is_recurring = ?, updated_at = ?
        WHERE expense_id = ? AND family_id = ?`,
       [
         paidByUserId,
+        transactionType,
         itemName,
         category,
         Math.round((amount + Number.EPSILON) * 100) / 100,
@@ -124,7 +131,7 @@ export async function PATCH(
   } catch (error) {
     console.error('PATCH /api/expenses/[id] error:', error);
     return NextResponse.json(
-      { error: 'Failed to update expense.' },
+      { error: 'Failed to update transaction.' },
       { status: 500 }
     );
   }
@@ -152,7 +159,7 @@ export async function DELETE(
     );
 
     if (!existing) {
-      return NextResponse.json({ error: 'Expense not found.' }, { status: 404 });
+      return NextResponse.json({ error: 'Transaction not found.' }, { status: 404 });
     }
 
     const canModify =
@@ -162,7 +169,7 @@ export async function DELETE(
 
     if (!canModify) {
       return NextResponse.json(
-        { error: 'You can only delete expenses that you logged or paid for.' },
+        { error: 'You can only delete entries that you logged or paid for.' },
         { status: 403 }
       );
     }
@@ -176,7 +183,7 @@ export async function DELETE(
   } catch (error) {
     console.error('DELETE /api/expenses/[id] error:', error);
     return NextResponse.json(
-      { error: 'Failed to delete expense.' },
+      { error: 'Failed to delete transaction.' },
       { status: 500 }
     );
   }

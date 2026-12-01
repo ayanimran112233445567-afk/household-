@@ -3,14 +3,20 @@ import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
-import { DEFAULT_CURRENCY, DEFAULT_MONTHLY_BUDGET, getTodayISO } from './constants';
+import {
+  DEFAULT_CATEGORY_BUDGETS,
+  DEFAULT_CURRENCY,
+  DEFAULT_MONTHLY_BUDGET,
+  EXPENSE_CATEGORIES,
+  getTodayISO,
+} from './constants';
 
 const DATA_DIR = process.env.VERCEL
   ? path.join(os.tmpdir(), 'homeledger-data')
   : path.join(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'family-expenses.sqlite');
 
-const DEMO_DATA_VERSION = 'v3-luxury-pkr-2yr';
+const DEMO_DATA_VERSION = 'v4-complete-budget-suite-pkr';
 
 type GlobalWithDb = typeof globalThis & {
   __homeLedgerSqlPromise?: Promise<SqlJsStatic>;
@@ -97,6 +103,7 @@ function initializeSchema(db: Database) {
       family_id TEXT NOT NULL,
       user_id TEXT NOT NULL,
       created_by TEXT NOT NULL,
+      transaction_type TEXT NOT NULL DEFAULT 'expense',
       item_name TEXT NOT NULL,
       category TEXT NOT NULL,
       amount REAL NOT NULL,
@@ -111,6 +118,43 @@ function initializeSchema(db: Database) {
       FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS category_budgets (
+      budget_id TEXT PRIMARY KEY,
+      family_id TEXT NOT NULL,
+      category TEXT NOT NULL,
+      monthly_limit REAL NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      UNIQUE (family_id, category),
+      FOREIGN KEY (family_id) REFERENCES families(family_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS bill_reminders (
+      bill_id TEXT PRIMARY KEY,
+      family_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      category TEXT NOT NULL,
+      amount REAL NOT NULL,
+      payment_method TEXT NOT NULL,
+      due_day INTEGER NOT NULL DEFAULT 5,
+      last_paid_month TEXT,
+      created_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (family_id) REFERENCES families(family_id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS savings_goals (
+      goal_id TEXT PRIMARY KEY,
+      family_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      target_amount REAL NOT NULL,
+      current_amount REAL NOT NULL DEFAULT 0,
+      target_date TEXT,
+      category_tag TEXT NOT NULL DEFAULT 'General',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (family_id) REFERENCES families(family_id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS sessions (
       session_id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
@@ -123,10 +167,46 @@ function initializeSchema(db: Database) {
     CREATE INDEX IF NOT EXISTS idx_expenses_family_category ON expenses(family_id, category);
     CREATE INDEX IF NOT EXISTS idx_expenses_family_user ON expenses(family_id, user_id);
     CREATE INDEX IF NOT EXISTS idx_users_family ON users(family_id);
+    CREATE INDEX IF NOT EXISTS idx_cat_budgets_family ON category_budgets(family_id);
+    CREATE INDEX IF NOT EXISTS idx_bills_family ON bill_reminders(family_id);
+    CREATE INDEX IF NOT EXISTS idx_savings_family ON savings_goals(family_id);
   `);
+
+  // Non-destructive column migration for existing SQLite files created before transaction_type existed
+  const cols = queryAllSync<{ name: string }>(db, 'PRAGMA table_info(expenses)');
+  const hasType = cols.some((c) => c.name === 'transaction_type');
+  if (!hasType) {
+    db.run(
+      `ALTER TABLE expenses ADD COLUMN transaction_type TEXT NOT NULL DEFAULT 'expense'`
+    );
+  }
 }
 
-function insertRichPakistaniDemoExpenses(
+function seedCategoryBudgetsForFamily(db: Database, familyId: string) {
+  const nowIso = new Date().toISOString();
+  for (const cat of EXPENSE_CATEGORIES) {
+    const existing = queryOneSync<{ budget_id: string }>(
+      db,
+      'SELECT budget_id FROM category_budgets WHERE family_id = ? AND category = ?',
+      [familyId, cat]
+    );
+    if (!existing) {
+      db.run(
+        `INSERT INTO category_budgets (budget_id, family_id, category, monthly_limit, updated_at)
+         VALUES (?, ?, ?, ?, ?)`,
+        [
+          `cb-${crypto.randomUUID()}`,
+          familyId,
+          cat,
+          DEFAULT_CATEGORY_BUDGETS[cat],
+          nowIso,
+        ]
+      );
+    }
+  }
+}
+
+function insertRichPakistaniDemoData(
   db: Database,
   familyId: string,
   adminId: string,
@@ -139,6 +219,7 @@ function insertRichPakistaniDemoExpenses(
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth(); // 0..11
   const todayIso = getTodayISO();
+  const currentMonthKey = todayIso.slice(0, 7);
 
   const fmtDate = (y: number, m0: number, d: number) => {
     const maxDay = new Date(y, m0 + 1, 0).getDate();
@@ -154,8 +235,9 @@ function insertRichPakistaniDemoExpenses(
     ).padStart(2, '0')}`;
   };
 
-  type SeedExpense = {
+  type SeedTxn = {
     userId: string;
+    type: 'expense' | 'income';
     item: string;
     category: string;
     amount: number;
@@ -164,347 +246,377 @@ function insertRichPakistaniDemoExpenses(
     recurring?: boolean;
   };
 
-  const seeds: SeedExpense[] = [];
-
-  // 1. Automated Recurring Monthly Bills (starting Jan of previous year so all 24 months auto-populate!)
+  const seeds: SeedTxn[] = [];
   const prevYear = currentYear - 1;
+
+  // 1. Recurring Monthly Income & Core Fixed Expenses (auto-sync across 24 months)
   seeds.push(
     {
       userId: adminId,
-      item: 'Monthly House Rent (DHA / Model Town)',
-      category: 'Utilities/Bills',
-      amount: 55000,
-      method: 'Bank Transfer/Mobile Wallet',
+      type: 'income',
+      item: 'Monthly Salary (Imran)',
+      category: 'Salary',
+      amount: 215000,
+      method: 'Bank Transfer',
       date: fmtDate(prevYear, 0, 1),
       recurring: true,
     },
     {
       userId: spouseId,
+      type: 'income',
+      item: 'Freelance & Consulting Income',
+      category: 'Business & Freelance',
+      amount: 65000,
+      method: 'Bank Transfer',
+      date: fmtDate(prevYear, 0, 5),
+      recurring: true,
+    },
+    {
+      userId: adminId,
+      type: 'expense',
+      item: 'Monthly House Rent',
+      category: 'House Rent/Maintenance',
+      amount: 55000,
+      method: 'Bank Transfer',
+      date: fmtDate(prevYear, 0, 2),
+      recurring: true,
+    },
+    {
+      userId: spouseId,
+      type: 'expense',
       item: 'StormFiber Internet & Home Wi-Fi',
-      category: 'Utilities/Bills',
+      category: 'Utility Bills',
       amount: 4800,
-      method: 'Bank Transfer/Mobile Wallet',
+      method: 'JazzCash/EasyPaisa',
       date: fmtDate(prevYear, 0, 4),
       recurring: true,
     },
     {
       userId: adminId,
+      type: 'expense',
       item: 'School & Academy Tuition Fee',
-      category: 'Education',
+      category: 'Education/School Fees',
       amount: 22000,
-      method: 'Bank Transfer/Mobile Wallet',
+      method: 'Bank Transfer',
       date: fmtDate(prevYear, 0, 7),
-      recurring: true,
-    },
-    {
-      userId: spouseId,
-      item: 'Household Staff & Security Maintenance',
-      category: 'Other',
-      amount: 16000,
-      method: 'Cash',
-      date: fmtDate(prevYear, 0, 10),
       recurring: true,
     }
   );
 
-  // 2. Full Previous Year (12 Months) + Current Year Months before current month
-  // Gives complete time-to-time history across 2 calendar years!
-  const addMonthlyHistory = (y: number, m0: number, isSummer: boolean) => {
-    const wave = ((y * 12 + m0) % 4) * 950;
-    const summerElecBoost = isSummer ? 11500 : 0;
+  // 2. Historical Months across Previous Year + Current Year (before current month)
+  const addMonthHistory = (y: number, m0: number, isSummer: boolean) => {
+    const wave = ((y * 12 + m0) % 4) * 1100;
+    const summerElecBoost = isSummer ? 11000 : 0;
+
+    // Extra occasional income (bonus / rental)
+    if (m0 % 2 === 0) {
+      seeds.push({
+        userId: sonId,
+        type: 'income',
+        item: 'Part-Time Web Project Payout',
+        category: 'Business & Freelance',
+        amount: 24000 + (m0 % 3) * 4000,
+        method: 'JazzCash/EasyPaisa',
+        date: fmtDate(y, m0, 14),
+      });
+    }
 
     seeds.push(
       {
         userId: spouseId,
+        type: 'expense',
         item: 'Imtiaz / Metro Monthly Rashan & Atta',
-        category: 'Groceries',
-        amount: 22500 + wave,
+        category: 'Groceries & Rashan',
+        amount: 26500 + wave,
         method: 'Card',
         date: fmtDate(y, m0, 3),
       },
       {
         userId: adminId,
-        item: 'LESCO / K-Electric & SNGPL Gas Bill',
-        category: 'Utilities/Bills',
-        amount: 14500 + summerElecBoost + (m0 % 3) * 1400,
-        method: 'Bank Transfer/Mobile Wallet',
+        type: 'expense',
+        item: 'LESCO Electricity & SNGPL Gas Bill',
+        category: 'Utility Bills',
+        amount: 16500 + summerElecBoost + (m0 % 3) * 1400,
+        method: 'JazzCash/EasyPaisa',
         date: fmtDate(y, m0, 9),
       },
       {
         userId: sonId,
+        type: 'expense',
         item: 'PSO Petrol Full Tank & Bike Fuel',
         category: 'Transport/Fuel',
-        amount: 9200 + (m0 % 3) * 1100,
+        amount: 11200 + (m0 % 3) * 1200,
         method: 'Card',
         date: fmtDate(y, m0, 12),
       },
       {
         userId: spouseId,
-        item: 'Mid-Month Meat, Chicken & Fresh Produce',
-        category: 'Groceries',
-        amount: 8400 + (m0 % 2) * 1200,
+        type: 'expense',
+        item: 'Fresh Chicken, Mutton & Sabzi Mandi',
+        category: 'Groceries & Rashan',
+        amount: 11400 + (m0 % 2) * 1300,
         method: 'Cash',
         date: fmtDate(y, m0, 15),
       },
       {
         userId: daughterId,
+        type: 'expense',
         item: 'Family Sunday BBQ & Karahi Dinner',
-        category: 'Food & Dining',
-        amount: 5800 + (m0 % 3) * 850,
+        category: 'Dining Out',
+        amount: 6800 + (m0 % 3) * 1200,
         method: 'Card',
         date: fmtDate(y, m0, 18),
       },
       {
         userId: adminId,
+        type: 'expense',
         item: 'Pharmacy, Vitamins & Lab Checkup',
-        category: 'Healthcare',
-        amount: 3400 + (m0 % 4) * 900,
+        category: 'Medical & Health',
+        amount: 4600 + (m0 % 4) * 1100,
         method: 'Cash',
         date: fmtDate(y, m0, 21),
       },
       {
         userId: daughterId,
+        type: 'expense',
         item: 'Clothing, Shoes & Home Essentials',
-        category: 'Shopping',
-        amount: 7200 + (m0 % 3) * 2100,
+        category: 'Miscellaneous',
+        amount: 8500 + (m0 % 3) * 1800,
         method: 'Card',
         date: fmtDate(y, m0, 24),
       },
       {
         userId: sonId,
-        item: 'University Books, Printouts & Stationery',
-        category: 'Education',
-        amount: 2800 + (m0 % 2) * 950,
-        method: 'Bank Transfer/Mobile Wallet',
+        type: 'expense',
+        item: 'University Books & Stationery',
+        category: 'Education/School Fees',
+        amount: 3400 + (m0 % 2) * 900,
+        method: 'JazzCash/EasyPaisa',
         date: fmtDate(y, m0, 26),
       },
       {
         userId: spouseId,
-        item: 'End-of-Month Bakery, Dairy & Tea Supplies',
-        category: 'Groceries',
-        amount: 4600 + (m0 % 3) * 500,
+        type: 'expense',
+        item: 'Home Maintenance & Staff Salary',
+        category: 'House Rent/Maintenance',
+        amount: 14000,
         method: 'Cash',
-        date: fmtDate(y, m0, 28),
+        date: fmtDate(y, m0, 27),
       }
     );
   };
 
-  // All 12 months of previous year
   for (let m = 0; m < 12; m++) {
-    addMonthlyHistory(prevYear, m, m >= 4 && m <= 8);
+    addMonthHistory(prevYear, m, m >= 4 && m <= 8);
   }
-
-  // Earlier months of current year
   for (let m = 0; m < currentMonth; m++) {
-    addMonthlyHistory(currentYear, m, m >= 4 && m <= 8);
+    addMonthHistory(currentYear, m, m >= 4 && m <= 8);
   }
 
-  // 3. Detailed Day-by-Day Entries Across the Last 21 Days (including Today, This Week, Last Week, Current Month!)
-  const recentDailyCatalog: Omit<SeedExpense, 'date'>[] = [
-    // Day 0 (Today) - 3 entries
+  // 3. Detailed Day-by-Day Entries Across the Last 21 Days (including Today & Current Month!)
+  const recentCatalog: Omit<SeedTxn, 'date'>[] = [
+    // Day 0 (Today)
     {
       userId: spouseId,
+      type: 'expense',
       item: 'Fresh Milk, Dahi & Breakfast Bakery',
-      category: 'Groceries',
-      amount: 1650,
+      category: 'Groceries & Rashan',
+      amount: 1850,
       method: 'Cash',
     },
     {
       userId: adminId,
+      type: 'expense',
       item: 'PSO Hi-Octane Petrol Refill',
       category: 'Transport/Fuel',
-      amount: 4500,
+      amount: 4800,
       method: 'Card',
     },
     {
       userId: daughterId,
+      type: 'expense',
       item: 'Evening Chai, Samosa & Fruit Chaat',
-      category: 'Food & Dining',
-      amount: 1250,
-      method: 'Bank Transfer/Mobile Wallet',
+      category: 'Dining Out',
+      amount: 1450,
+      method: 'JazzCash/EasyPaisa',
     },
     // Day 1 (Yesterday)
     {
       userId: spouseId,
+      type: 'expense',
       item: 'Fresh Sabzi & Fruit Mandi Haul',
-      category: 'Groceries',
-      amount: 3400,
+      category: 'Groceries & Rashan',
+      amount: 3900,
       method: 'Cash',
     },
     {
       userId: sonId,
-      item: 'Indrive / Careem Office Commute',
-      category: 'Transport/Fuel',
-      amount: 1350,
-      method: 'Bank Transfer/Mobile Wallet',
+      type: 'income',
+      item: 'Freelance UI Design Milestone',
+      category: 'Business & Freelance',
+      amount: 32000,
+      method: 'Bank Transfer',
     },
     // Day 2
     {
       userId: adminId,
-      item: 'Metro Cash & Carry Weekly Groceries',
-      category: 'Groceries',
-      amount: 12800,
+      type: 'expense',
+      item: 'Metro Cash & Carry Weekly Rashan',
+      category: 'Groceries & Rashan',
+      amount: 18500,
       method: 'Card',
     },
     {
       userId: daughterId,
-      item: 'Dental & Pharmacy Prescription',
-      category: 'Healthcare',
-      amount: 3850,
+      type: 'expense',
+      item: 'Dental Checkup & Pharmacy Medicines',
+      category: 'Medical & Health',
+      amount: 5400,
       method: 'Card',
     },
     // Day 3
     {
       userId: sonId,
+      type: 'expense',
       item: 'Family Mutton Karahi & Garlic Naan',
-      category: 'Food & Dining',
-      amount: 6200,
+      category: 'Dining Out',
+      amount: 7400,
       method: 'Card',
     },
     {
       userId: spouseId,
+      type: 'expense',
       item: 'Fresh Desi Chicken & Mutton',
-      category: 'Groceries',
-      amount: 4900,
+      category: 'Groceries & Rashan',
+      amount: 6400,
       method: 'Cash',
     },
     // Day 4
     {
       userId: adminId,
-      item: 'Electricity (LESCO) & Gas Utility Bill',
-      category: 'Utilities/Bills',
-      amount: 16800,
-      method: 'Bank Transfer/Mobile Wallet',
+      type: 'expense',
+      item: 'LESCO Electricity & SNGPL Gas Bill',
+      category: 'Utility Bills',
+      amount: 21500,
+      method: 'JazzCash/EasyPaisa',
     },
     {
       userId: daughterId,
+      type: 'expense',
       item: 'Exam Prep Guides & Stationery',
-      category: 'Education',
-      amount: 3200,
+      category: 'Education/School Fees',
+      amount: 4200,
       method: 'Cash',
     },
     // Day 5
     {
       userId: sonId,
-      item: 'Car Wash & Engine Oil Top-Up',
+      type: 'expense',
+      item: 'Car Wash & Engine Oil Service',
       category: 'Transport/Fuel',
-      amount: 3600,
+      amount: 4600,
       method: 'Cash',
     },
     {
       userId: spouseId,
-      item: 'Kitchen Towels, Detergent & Home Care',
-      category: 'Shopping',
-      amount: 4200,
+      type: 'expense',
+      item: 'Home Cleaning & Kitchen Supplies',
+      category: 'Miscellaneous',
+      amount: 5200,
       method: 'Card',
     },
     // Day 6
     {
       userId: adminId,
-      item: 'Family Pizza & Desserts Night',
-      category: 'Food & Dining',
-      amount: 4850,
+      type: 'expense',
+      item: 'Weekend Family Pizza & Desserts',
+      category: 'Dining Out',
+      amount: 5600,
       method: 'Card',
     },
     // Day 7
     {
       userId: spouseId,
-      item: 'Weekly Fruit, Eggs & Whole Wheat Atta',
-      category: 'Groceries',
-      amount: 5400,
+      type: 'expense',
+      item: 'Whole Wheat Atta, Eggs & Fruits',
+      category: 'Groceries & Rashan',
+      amount: 7200,
       method: 'Cash',
     },
     // Day 8
     {
       userId: daughterId,
+      type: 'expense',
       item: 'Winter Shawls & Kids Clothing',
-      category: 'Shopping',
-      amount: 8900,
+      category: 'Miscellaneous',
+      amount: 11200,
       method: 'Card',
     },
     // Day 9
     {
       userId: sonId,
-      item: 'Bike Petrol & Tire Service',
+      type: 'expense',
+      item: 'Bike Petrol & Tire Repair',
       category: 'Transport/Fuel',
-      amount: 2400,
+      amount: 2800,
       method: 'Cash',
     },
     // Day 10
     {
       userId: adminId,
-      item: 'Chughtai Lab Blood Test & Medicines',
-      category: 'Healthcare',
-      amount: 4600,
-      method: 'Bank Transfer/Mobile Wallet',
+      type: 'expense',
+      item: 'Chughtai Lab Tests & Prescriptions',
+      category: 'Medical & Health',
+      amount: 7800,
+      method: 'JazzCash/EasyPaisa',
     },
     // Day 11
     {
       userId: spouseId,
+      type: 'expense',
       item: 'Cooking Oil, Basmati Rice & Spices',
-      category: 'Groceries',
-      amount: 9600,
+      category: 'Groceries & Rashan',
+      amount: 10800,
       method: 'Card',
     },
     // Day 12
     {
       userId: daughterId,
-      item: 'Online Course Subscription & Notes',
-      category: 'Education',
-      amount: 3500,
+      type: 'expense',
+      item: 'Online Course & Reference Books',
+      category: 'Education/School Fees',
+      amount: 3800,
       method: 'Card',
     },
     // Day 13
     {
       userId: sonId,
+      type: 'expense',
       item: 'Sunday Halwa Puri Family Breakfast',
-      category: 'Food & Dining',
-      amount: 2750,
+      category: 'Dining Out',
+      amount: 2950,
       method: 'Cash',
     },
     // Day 14
     {
       userId: adminId,
-      item: 'Mobile Packages (Jazz / Zong Family)',
-      category: 'Utilities/Bills',
-      amount: 3400,
-      method: 'Bank Transfer/Mobile Wallet',
+      type: 'expense',
+      item: 'Jazz/Zong Family Mobile Packages',
+      category: 'Utility Bills',
+      amount: 3800,
+      method: 'JazzCash/EasyPaisa',
     },
     // Day 15
     {
       userId: spouseId,
-      item: 'Dry Fruits, Almonds & Honey Jar',
-      category: 'Groceries',
-      amount: 4300,
-      method: 'Cash',
-    },
-    // Day 16
-    {
-      userId: sonId,
-      item: 'Petrol Pump Refill (Highway Trip)',
-      category: 'Transport/Fuel',
-      amount: 5800,
-      method: 'Card',
-    },
-    // Day 18
-    {
-      userId: daughterId,
-      item: 'Home Decor Lamp & Cushion Covers',
-      category: 'Shopping',
-      amount: 5100,
-      method: 'Card',
-    },
-    // Day 20
-    {
-      userId: adminId,
-      item: 'Water Filter Cartridges & Plumber Visit',
-      category: 'Other',
-      amount: 3900,
+      type: 'expense',
+      item: 'Plumber & AC Winter Service',
+      category: 'House Rent/Maintenance',
+      amount: 6500,
       method: 'Cash',
     },
   ];
 
-  // Map day offsets cleanly so Today has 3 entries, Day 1..6 have 2 each, Day 7..20 have 1 each
   const dayOffsets = [
     0, 0, 0,
     1, 1,
@@ -513,10 +625,10 @@ function insertRichPakistaniDemoExpenses(
     4, 4,
     5, 5,
     6,
-    7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20,
+    7, 8, 9, 10, 11, 12, 13, 14, 15,
   ];
 
-  recentDailyCatalog.forEach((entry, idx) => {
+  recentCatalog.forEach((entry, idx) => {
     const offset = dayOffsets[idx] ?? idx;
     const dIso = offset === 0 ? todayIso : daysAgo(offset);
     seeds.push({ ...entry, date: dIso });
@@ -526,15 +638,16 @@ function insertRichPakistaniDemoExpenses(
     const expId = `exp-${crypto.randomUUID()}`;
     db.run(
       `INSERT INTO expenses (
-        expense_id, family_id, user_id, created_by, item_name, category,
+        expense_id, family_id, user_id, created_by, transaction_type, item_name, category,
         amount, payment_method, expense_date, is_recurring,
         recurring_parent_id, recurring_month, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         expId,
         familyId,
         s.userId,
         s.userId,
+        s.type,
         s.item,
         s.category,
         s.amount,
@@ -543,6 +656,116 @@ function insertRichPakistaniDemoExpenses(
         s.recurring ? 1 : 0,
         null,
         s.recurring ? s.date.slice(0, 7) : null,
+        nowIso,
+        nowIso,
+      ]
+    );
+  }
+
+  // 4. Category-wise Monthly Budget Limits (pre-seeded so Groceries/Dining demonstrate live alerts!)
+  db.run('DELETE FROM category_budgets WHERE family_id = ?', [familyId]);
+  seedCategoryBudgetsForFamily(db, familyId);
+
+  // 5. Upcoming Monthly Bill Reminders (some unpaid so user can test "Mark as Paid" immediately!)
+  db.run('DELETE FROM bill_reminders WHERE family_id = ?', [familyId]);
+  const demoBills = [
+    {
+      title: 'House Rent (Monthly)',
+      category: 'House Rent/Maintenance',
+      amount: 55000,
+      method: 'Bank Transfer',
+      dueDay: 2,
+      paidMonth: currentMonthKey, // already paid this month
+    },
+    {
+      title: 'WASA Water & Society Maintenance',
+      category: 'Utility Bills',
+      amount: 4200,
+      method: 'JazzCash/EasyPaisa',
+      dueDay: 10,
+      paidMonth: null, // unpaid -> ready for "Mark as Paid"!
+    },
+    {
+      title: 'Domestic Staff Monthly Salary',
+      category: 'House Rent/Maintenance',
+      amount: 14000,
+      method: 'Cash',
+      dueDay: 15,
+      paidMonth: null, // unpaid -> ready for "Mark as Paid"!
+    },
+    {
+      title: 'PTCL / StormFiber Broadband',
+      category: 'Utility Bills',
+      amount: 4800,
+      method: 'JazzCash/EasyPaisa',
+      dueDay: 18,
+      paidMonth: currentMonthKey,
+    },
+    {
+      title: 'SNGPL Winter Gas Bill',
+      category: 'Utility Bills',
+      amount: 6800,
+      method: 'JazzCash/EasyPaisa',
+      dueDay: 22,
+      paidMonth: null, // unpaid -> ready for "Mark as Paid"!
+    },
+  ];
+  for (const b of demoBills) {
+    db.run(
+      `INSERT INTO bill_reminders (bill_id, family_id, title, category, amount, payment_method, due_day, last_paid_month, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        `bill-${crypto.randomUUID()}`,
+        familyId,
+        b.title,
+        b.category,
+        b.amount,
+        b.method,
+        b.dueDay,
+        b.paidMonth,
+        adminId,
+        nowIso,
+      ]
+    );
+  }
+
+  // 6. Family Savings Goals Tracker
+  db.run('DELETE FROM savings_goals WHERE family_id = ?', [familyId]);
+  const demoGoals = [
+    {
+      title: 'Emergency Medical & Rainy-Day Fund',
+      target: 500000,
+      current: 345000,
+      targetDate: `${currentYear + 1}-06-30`,
+      tag: 'Emergency Fund',
+    },
+    {
+      title: 'Home Kitchen & Solar Renovation',
+      target: 450000,
+      current: 215000,
+      targetDate: `${currentYear + 1}-12-31`,
+      tag: 'Home Renovation',
+    },
+    {
+      title: 'Family Umrah & Northern Areas Trip',
+      target: 600000,
+      current: 270000,
+      targetDate: `${currentYear + 2}-03-15`,
+      tag: 'Family Travel',
+    },
+  ];
+  for (const gItem of demoGoals) {
+    db.run(
+      `INSERT INTO savings_goals (goal_id, family_id, title, target_amount, current_amount, target_date, category_tag, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        `goal-${crypto.randomUUID()}`,
+        familyId,
+        gItem.title,
+        gItem.target,
+        gItem.current,
+        gItem.targetDate,
+        gItem.tag,
         nowIso,
         nowIso,
       ]
@@ -579,12 +802,12 @@ function seedOrUpgradeDemoHousehold(db: Database) {
     db.run(
       `INSERT INTO families (family_id, family_name, monthly_budget, currency, invite_code, created_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
-      [familyId, 'The Ashraf Family', 220000, 'PKR', 'HOME-DEMO26', nowIso]
+      [familyId, 'The Ashraf Family', DEFAULT_MONTHLY_BUDGET, 'PKR', 'HOME-DEMO26', nowIso]
     );
   } else {
     db.run(
       `UPDATE families SET family_name = ?, monthly_budget = ?, currency = 'PKR' WHERE family_id = ?`,
-      ['The Ashraf Family', 220000, familyId]
+      ['The Ashraf Family', DEFAULT_MONTHLY_BUDGET, familyId]
     );
   }
 
@@ -615,14 +838,19 @@ function seedOrUpgradeDemoHousehold(db: Database) {
     }
   }
 
-  // Refresh demo household expenses cleanly to the rich 2-year time-to-time dataset
   db.run('DELETE FROM expenses WHERE family_id = ?', [familyId]);
-  insertRichPakistaniDemoExpenses(db, familyId, adminId, spouseId, sonId, daughterId);
+  insertRichPakistaniDemoData(db, familyId, adminId, spouseId, sonId, daughterId);
 
   db.run(
     `INSERT OR REPLACE INTO app_meta (key, value) VALUES ('demo_version', ?)`,
     [DEMO_DATA_VERSION]
   );
+}
+
+export async function ensureCategoryBudgetsForFamily(familyId: string): Promise<void> {
+  const db = await getDb();
+  seedCategoryBudgetsForFamily(db, familyId);
+  persistDb(db);
 }
 
 export async function getDb(): Promise<Database> {
@@ -692,7 +920,7 @@ export async function execute(sql: string, params: unknown[] = []): Promise<void
 }
 
 /**
- * Automatically generates monthly occurrences for expenses marked `is_recurring = 1`
+ * Automatically generates monthly occurrences for transactions marked `is_recurring = 1`
  * up through the current calendar month without duplicating existing entries.
  */
 export async function syncRecurringExpensesForFamily(familyId: string): Promise<number> {
@@ -702,6 +930,7 @@ export async function syncRecurringExpensesForFamily(familyId: string): Promise<
     family_id: string;
     user_id: string;
     created_by: string;
+    transaction_type: string;
     item_name: string;
     category: string;
     amount: number;
@@ -709,7 +938,8 @@ export async function syncRecurringExpensesForFamily(familyId: string): Promise<
     expense_date: string;
   }>(
     db,
-    `SELECT expense_id, family_id, user_id, created_by, item_name, category, amount, payment_method, expense_date
+    `SELECT expense_id, family_id, user_id, created_by, COALESCE(transaction_type, 'expense') AS transaction_type,
+            item_name, category, amount, payment_method, expense_date
      FROM expenses
      WHERE family_id = ? AND is_recurring = 1 AND recurring_parent_id IS NULL`,
     [familyId]
@@ -753,15 +983,16 @@ export async function syncRecurringExpensesForFamily(familyId: string): Promise<
 
         db.run(
           `INSERT INTO expenses (
-            expense_id, family_id, user_id, created_by, item_name, category,
+            expense_id, family_id, user_id, created_by, transaction_type, item_name, category,
             amount, payment_method, expense_date, is_recurring,
             recurring_parent_id, recurring_month, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             `exp-${crypto.randomUUID()}`,
             tpl.family_id,
             tpl.user_id,
             tpl.created_by,
+            tpl.transaction_type || 'expense',
             tpl.item_name,
             tpl.category,
             tpl.amount,

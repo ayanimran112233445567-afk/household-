@@ -1,19 +1,25 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import {
-  EXPENSE_CATEGORIES,
+  ALL_CATEGORIES,
   PAYMENT_METHODS,
   getTodayISO,
 } from '@/lib/constants';
 import { getSessionPayload } from '@/lib/auth';
 import {
+  ensureCategoryBudgetsForFamily,
   execute,
   queryAll,
   queryOne,
   syncRecurringExpensesForFamily,
 } from '@/lib/db';
 import { computeAnalyticsSummary } from '@/lib/analytics';
-import type { ExpenseWithUser } from '@/lib/types';
+import type {
+  BillReminderRecord,
+  CategoryBudgetRecord,
+  ExpenseWithUser,
+  SavingsGoalRecord,
+} from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,6 +29,7 @@ const BASE_EXPENSE_SELECT = `
     e.family_id,
     e.user_id,
     e.created_by,
+    COALESCE(e.transaction_type, 'expense') AS transaction_type,
     e.item_name,
     e.category,
     e.amount,
@@ -56,13 +63,14 @@ export async function GET(request: Request) {
 
     const familyId = session.family.family_id;
 
-    // Ensure recurring monthly expenses are up-to-date
     await syncRecurringExpensesForFamily(familyId);
+    await ensureCategoryBudgetsForFamily(familyId);
 
     const { searchParams } = new URL(request.url);
     const memberId = searchParams.get('memberId') || '';
     const category = searchParams.get('category') || '';
     const paymentMethod = searchParams.get('paymentMethod') || '';
+    const transactionType = searchParams.get('transactionType') || '';
     const startDate = searchParams.get('startDate') || '';
     const endDate = searchParams.get('endDate') || '';
     const search = (searchParams.get('search') || '').trim().toLowerCase();
@@ -77,19 +85,33 @@ export async function GET(request: Request) {
     const rangeStart = searchParams.get('rangeStart') || undefined;
     const rangeEnd = searchParams.get('rangeEnd') || undefined;
 
-    // Fetch all expenses strictly scoped to this family_id
-    const allExpenses = await queryAll<ExpenseWithUser>(
-      `${BASE_EXPENSE_SELECT}
-       WHERE e.family_id = ?
-       ORDER BY e.expense_date DESC, e.created_at DESC`,
-      [familyId]
-    );
+    const [allExpenses, categoryBudgets, bills, savingsGoals] = await Promise.all([
+      queryAll<ExpenseWithUser>(
+        `${BASE_EXPENSE_SELECT}
+         WHERE e.family_id = ?
+         ORDER BY e.expense_date DESC, e.created_at DESC`,
+        [familyId]
+      ),
+      queryAll<CategoryBudgetRecord>(
+        'SELECT * FROM category_budgets WHERE family_id = ? ORDER BY category ASC',
+        [familyId]
+      ),
+      queryAll<BillReminderRecord>(
+        'SELECT * FROM bill_reminders WHERE family_id = ? ORDER BY due_day ASC, title ASC',
+        [familyId]
+      ),
+      queryAll<SavingsGoalRecord>(
+        'SELECT * FROM savings_goals WHERE family_id = ? ORDER BY created_at ASC',
+        [familyId]
+      ),
+    ]);
 
-    // Compute live daily/weekly/monthly/yearly + financial range aggregations
     const summary = computeAnalyticsSummary({
       allExpenses,
       family: session.family,
       members: session.members,
+      categoryBudgets,
+      savingsGoals,
       selectedDate,
       selectedWeekDate,
       selectedMonth,
@@ -99,11 +121,11 @@ export async function GET(request: Request) {
       rangeEnd,
     });
 
-    // Apply user filters for the expense table
     const filtered = allExpenses.filter((e) => {
       if (memberId && e.user_id !== memberId) return false;
       if (category && e.category !== category) return false;
       if (paymentMethod && e.payment_method !== paymentMethod) return false;
+      if (transactionType && e.transaction_type !== transactionType) return false;
       if (startDate && e.expense_date < startDate) return false;
       if (endDate && e.expense_date > endDate) return false;
       if (recurringOnly && e.is_recurring !== 1) return false;
@@ -118,24 +140,39 @@ export async function GET(request: Request) {
       return true;
     });
 
-    const filteredTotal =
+    const filteredExpenseTotal =
       Math.round(
-        (filtered.reduce((s, e) => s + Number(e.amount || 0), 0) + Number.EPSILON) *
+        (filtered
+          .filter((e) => e.transaction_type !== 'income')
+          .reduce((s, e) => s + Number(e.amount || 0), 0) +
+          Number.EPSILON) *
+          100
+      ) / 100;
+
+    const filteredIncomeTotal =
+      Math.round(
+        (filtered
+          .filter((e) => e.transaction_type === 'income')
+          .reduce((s, e) => s + Number(e.amount || 0), 0) +
+          Number.EPSILON) *
           100
       ) / 100;
 
     return NextResponse.json({
       expenses: filtered,
-      filteredTotal,
+      filteredTotal: filteredExpenseTotal,
+      filteredIncomeTotal,
       totalCount: allExpenses.length,
       summary,
+      bills,
+      savingsGoals,
       family: session.family,
       members: session.members,
     });
   } catch (error) {
     console.error('GET /api/expenses error:', error);
     return NextResponse.json(
-      { error: 'Failed to load expenses.' },
+      { error: 'Failed to load transactions.' },
       { status: 500 }
     );
   }
@@ -149,7 +186,7 @@ export async function POST(request: Request) {
     }
     if (!session.family) {
       return NextResponse.json(
-        { error: 'Join or create a family workspace before logging expenses.' },
+        { error: 'Join or create a family workspace before logging transactions.' },
         { status: 400 }
       );
     }
@@ -157,7 +194,10 @@ export async function POST(request: Request) {
     const body = await request.json();
     const amount = Number(body.amount);
     const itemName = String(body.item_name || '').trim();
-    const category = String(body.category || 'Other').trim();
+    const transactionType = body.transaction_type === 'income' ? 'income' : 'expense';
+    const category = String(
+      body.category || (transactionType === 'income' ? 'Salary' : 'Miscellaneous')
+    ).trim();
     const paymentMethod = String(body.payment_method || 'Cash').trim();
     const expenseDate = String(body.expense_date || getTodayISO()).trim();
     const paidByUserId = String(body.user_id || session.user.user_id).trim();
@@ -172,13 +212,13 @@ export async function POST(request: Request) {
 
     if (!itemName) {
       return NextResponse.json(
-        { error: 'Please enter a short item name or note.' },
+        { error: 'Please enter a title or short description.' },
         { status: 400 }
       );
     }
 
-    if (!EXPENSE_CATEGORIES.includes(category as (typeof EXPENSE_CATEGORIES)[number])) {
-      return NextResponse.json({ error: 'Invalid expense category.' }, { status: 400 });
+    if (!ALL_CATEGORIES.includes(category as (typeof ALL_CATEGORIES)[number])) {
+      return NextResponse.json({ error: 'Invalid category selected.' }, { status: 400 });
     }
 
     if (!PAYMENT_METHODS.includes(paymentMethod as (typeof PAYMENT_METHODS)[number])) {
@@ -187,12 +227,11 @@ export async function POST(request: Request) {
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(expenseDate)) {
       return NextResponse.json(
-        { error: 'Expense date must be in YYYY-MM-DD format.' },
+        { error: 'Date must be in YYYY-MM-DD format.' },
         { status: 400 }
       );
     }
 
-    // Security check: ensure paidByUserId belongs to the same family_id
     const memberCheck = await queryOne<{ user_id: string }>(
       'SELECT user_id FROM users WHERE user_id = ? AND family_id = ?',
       [paidByUserId, session.family.family_id]
@@ -209,15 +248,16 @@ export async function POST(request: Request) {
 
     await execute(
       `INSERT INTO expenses (
-        expense_id, family_id, user_id, created_by, item_name, category,
+        expense_id, family_id, user_id, created_by, transaction_type, item_name, category,
         amount, payment_method, expense_date, is_recurring,
         recurring_parent_id, recurring_month, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         expenseId,
         session.family.family_id,
         paidByUserId,
         session.user.user_id,
+        transactionType,
         itemName,
         category,
         Math.round((amount + Number.EPSILON) * 100) / 100,
@@ -244,7 +284,7 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error('POST /api/expenses error:', error);
     return NextResponse.json(
-      { error: 'Failed to save expense.' },
+      { error: 'Failed to save transaction.' },
       { status: 500 }
     );
   }

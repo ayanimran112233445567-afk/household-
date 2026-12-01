@@ -15,9 +15,10 @@ import {
   YAxis,
   CartesianGrid,
   ReferenceLine,
+  Legend,
 } from 'recharts';
 import { formatCurrency } from '@/lib/constants';
-import type { CategoryTotal, MemberTotal } from '@/lib/types';
+import type { CategoryTotal, IncomeVsExpenseMonth, MemberTotal } from '@/lib/types';
 import { useTheme } from './ThemeProvider';
 
 function useChartTheme() {
@@ -40,6 +41,82 @@ function useChartTheme() {
       color: isDark ? '#f8fafc' : '#0f172a',
     },
   };
+}
+
+export function IncomeVsExpenseBarChart({
+  data,
+  currency,
+}: {
+  data: IncomeVsExpenseMonth[];
+  currency: string;
+}) {
+  const ct = useChartTheme();
+
+  if (!data || data.length === 0) {
+    return (
+      <div className="h-64 flex items-center justify-center text-xs text-slate-400">
+        No monthly income/expense data available yet.
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-64 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} margin={{ top: 10, right: 10, left: -4, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={ct.gridStroke} />
+          <XAxis
+            dataKey="label"
+            tick={{ fontSize: 11, fill: ct.tickFill }}
+            axisLine={false}
+            tickLine={false}
+          />
+          <YAxis
+            tick={{ fontSize: 11, fill: ct.tickFill }}
+            axisLine={false}
+            tickLine={false}
+            tickFormatter={(v) =>
+              v === 0 ? '0' : v >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`
+            }
+          />
+          <Tooltip
+            cursor={{ fill: ct.cursorFill }}
+            formatter={(value, name) => [
+              formatCurrency(Number(value ?? 0), currency),
+              name === 'income' ? 'Monthly Income' : 'Monthly Expenses',
+            ]}
+            labelFormatter={(label, payload) => {
+              const row = (
+                payload?.[0] as { payload?: { savings?: number } } | undefined
+              )?.payload;
+              const sav = row?.savings ?? 0;
+              return `${label} • Net: ${sav >= 0 ? '+' : ''}${formatCurrency(sav, currency)}`;
+            }}
+            contentStyle={ct.tooltipStyle}
+            itemStyle={ct.tooltipItemStyle}
+          />
+          <Legend
+            iconType="circle"
+            wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }}
+          />
+          <Bar
+            dataKey="income"
+            name="Income"
+            fill="#10b981"
+            radius={[6, 6, 0, 0]}
+            maxBarSize={26}
+          />
+          <Bar
+            dataKey="expense"
+            name="Expenses"
+            fill="#f43f5e"
+            radius={[6, 6, 0, 0]}
+            maxBarSize={26}
+          />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
 }
 
 export function RangeTimelineChart({

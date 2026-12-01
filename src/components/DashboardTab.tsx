@@ -27,6 +27,10 @@ import {
   CalendarRange,
   Download,
   Filter,
+  ArrowDownLeft,
+  ArrowUpRight,
+  PiggyBank,
+  Scale,
 } from 'lucide-react';
 import {
   CATEGORY_META,
@@ -35,16 +39,20 @@ import {
   formatDisplayDate,
   getTodayISO,
   type DateRangePresetKey,
+  type TransactionType,
 } from '@/lib/constants';
 import type {
   AnalyticsSummary,
+  BillReminderRecord,
   ExpenseWithUser,
   FamilyRecord,
   PaymentMethodTotal,
+  SavingsGoalRecord,
   UserRecord,
 } from '@/lib/types';
 import {
   CategoryPieChart,
+  IncomeVsExpenseBarChart,
   MemberBreakdownList,
   MonthlyCumulativeChart,
   RangeTimelineChart,
@@ -52,11 +60,14 @@ import {
   WeeklyBarChart,
   YearlyBarChart,
 } from './ChartsPanel';
+import BudgetBillsGoalsPanel from './BudgetBillsGoalsPanel';
 
 interface DashboardTabProps {
   summary: AnalyticsSummary;
   family: FamilyRecord;
   currentUser: UserRecord;
+  bills: BillReminderRecord[];
+  savingsGoals: SavingsGoalRecord[];
   selectedDate: string;
   selectedWeekDate: string;
   selectedMonth: string;
@@ -70,10 +81,11 @@ interface DashboardTabProps {
   onChangeWeekDate: (d: string) => void;
   onChangeMonth: (m: string) => void;
   onChangeYear: (y: number) => void;
-  onQuickAdd: (dateOverride?: string) => void;
+  onQuickAdd: (dateOverride?: string, typeOverride?: TransactionType) => void;
   onEditExpense: (expense: ExpenseWithUser) => void;
   onDeleteExpense: (expense: ExpenseWithUser) => void;
   onFilterByMember: (userId: string) => void;
+  onRefreshWithToast: (msg: string) => void;
 }
 
 type PeriodTab = 'range' | 'daily' | 'weekly' | 'monthly' | 'yearly';
@@ -139,6 +151,8 @@ export default function DashboardTab({
   summary,
   family,
   currentUser,
+  bills,
+  savingsGoals,
   selectedDate,
   selectedWeekDate,
   selectedMonth,
@@ -156,6 +170,7 @@ export default function DashboardTab({
   onEditExpense,
   onDeleteExpense,
   onFilterByMember,
+  onRefreshWithToast,
 }: DashboardTabProps) {
   const [period, setPeriod] = useState<PeriodTab>('range');
   const [showGuide, setShowGuide] = useState(false);
@@ -204,11 +219,18 @@ export default function DashboardTab({
   }
 
   const budgetBarColor =
-    monthly.status === 'over_budget'
-      ? 'from-rose-500 to-rose-400'
-      : monthly.status === 'warning'
-      ? 'from-amber-500 to-gold-400'
-      : 'from-teal-400 via-emerald-400 to-gold-400';
+    monthly.percentUsed >= 90
+      ? 'from-rose-600 to-rose-400'
+      : monthly.percentUsed >= 75
+      ? 'from-amber-400 to-yellow-400'
+      : 'from-emerald-500 to-teal-400';
+
+  const monthlyExportCsv = `/api/export?scope=monthly&month=${encodeURIComponent(
+    monthly.month
+  )}&format=csv`;
+  const monthlyExportXls = `/api/export?scope=monthly&month=${encodeURIComponent(
+    monthly.month
+  )}&format=xls`;
 
   const weekDiff = weekly.total - weekly.previousWeekTotal;
   const dayDiff = daily.total - daily.previousDayTotal;
@@ -284,6 +306,219 @@ export default function DashboardTab({
 
   return (
     <div className="space-y-6">
+      {/* 0A. TOP 4 SUMMARY CARDS: INCOME, EXPENSES, REMAINING BALANCE, TOTAL SAVINGS */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="luxury-card p-5 border-emerald-200/70 dark:border-emerald-900/50">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+              Total Monthly Income
+            </span>
+            <span className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <ArrowDownLeft className="w-4 h-4" />
+            </span>
+          </div>
+          <div className="mt-2.5 text-2xl font-extrabold text-emerald-700 dark:text-emerald-400 tabular-nums">
+            {formatCurrency(monthly.incomeTotal, currency)}
+          </div>
+          <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+            <span>Month: {monthly.month}</span>
+            <button
+              type="button"
+              onClick={() => onQuickAdd(undefined, 'income')}
+              className="font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
+            >
+              + Add Income
+            </button>
+          </div>
+        </div>
+
+        <div className="luxury-card p-5 border-rose-200/60 dark:border-rose-900/40">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+              Total Expenses
+            </span>
+            <span className="w-8 h-8 rounded-xl bg-rose-50 dark:bg-rose-950/70 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+              <ArrowUpRight className="w-4 h-4" />
+            </span>
+          </div>
+          <div className="mt-2.5 text-2xl font-extrabold text-slate-900 dark:text-white tabular-nums">
+            {formatCurrency(monthly.total, currency)}
+          </div>
+          <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+            <span>Budget: {formatCurrency(monthly.budget, currency)}</span>
+            <button
+              type="button"
+              onClick={() => onQuickAdd(undefined, 'expense')}
+              className="font-bold text-teal-700 dark:text-teal-400 hover:underline"
+            >
+              + Add Expense
+            </button>
+          </div>
+        </div>
+
+        <div className="luxury-card p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+              Remaining Balance
+            </span>
+            <span className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/70 text-teal-700 dark:text-teal-300 flex items-center justify-center">
+              <Scale className="w-4 h-4" />
+            </span>
+          </div>
+          <div
+            className={`mt-2.5 text-2xl font-extrabold tabular-nums ${
+              monthly.remainingBalance >= 0
+                ? 'text-slate-900 dark:text-white'
+                : 'text-rose-600 dark:text-rose-400'
+            }`}
+          >
+            {formatCurrency(monthly.remainingBalance, currency)}
+          </div>
+          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            Income − Expenses ({monthly.savingsRatePct.toFixed(0)}% net saved)
+          </div>
+        </div>
+
+        <div className="luxury-card p-5 border-gold-300/60 dark:border-gold-600/30">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+              Total Savings
+            </span>
+            <span className="w-8 h-8 rounded-xl bg-gold-50 dark:bg-gold-700/20 text-gold-600 dark:text-gold-400 flex items-center justify-center">
+              <PiggyBank className="w-4 h-4" />
+            </span>
+          </div>
+          <div className="mt-2.5 text-2xl font-extrabold text-gold-600 dark:text-gold-400 tabular-nums">
+            {formatCurrency(summary.savingsSummary.goalsTotalSaved, currency)}
+          </div>
+          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+            {summary.savingsSummary.overallPercent.toFixed(0)}% of{' '}
+            {formatCurrency(summary.savingsSummary.goalsTotalTarget, currency)} goals
+          </div>
+        </div>
+      </div>
+
+      {/* 0B. VISUAL MONTHLY BUDGET PROGRESS BAR (YELLOW >= 75%, RED >= 90%) + MONTHLY EXPORT */}
+      <div className="luxury-card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                Monthly Budget Usage ({monthly.month})
+              </h2>
+              {monthly.percentUsed >= 90 ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 text-[11px] font-extrabold border border-rose-200 dark:border-rose-800">
+                  <AlertTriangle className="w-3 h-3" />
+                  Red Alert: {monthly.percentUsed.toFixed(1)}% Used (≥90%)
+                </span>
+              ) : monthly.percentUsed >= 75 ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 text-[11px] font-extrabold border border-amber-200 dark:border-amber-800">
+                  <AlertTriangle className="w-3 h-3" />
+                  Caution: {monthly.percentUsed.toFixed(1)}% Used (≥75%)
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 text-[11px] font-extrabold">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Healthy: {monthly.percentUsed.toFixed(1)}% Used
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+              Spent <strong>{formatCurrency(monthly.total, currency)}</strong> of{' '}
+              <strong>{formatCurrency(monthly.budget, currency)}</strong> monthly cap •{' '}
+              {monthly.remaining >= 0
+                ? `${formatCurrency(monthly.remaining, currency)} remaining`
+                : `Over budget by ${formatCurrency(Math.abs(monthly.remaining), currency)}`}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={monthlyExportCsv}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export CSV
+            </a>
+            <a
+              href={monthlyExportXls}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Export Excel
+            </a>
+          </div>
+        </div>
+
+        <div className="relative h-3.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+          <div
+            className={`h-full rounded-full bg-gradient-to-r ${budgetBarColor} transition-all duration-700`}
+            style={{ width: `${Math.min(100, monthly.percentUsed)}%` }}
+          />
+          {/* 75% and 90% threshold markers */}
+          <div
+            className="absolute top-0 bottom-0 w-0.5 bg-amber-500/70"
+            style={{ left: '75%' }}
+            title="75% Warning Threshold"
+          />
+          <div
+            className="absolute top-0 bottom-0 w-0.5 bg-rose-500/80"
+            style={{ left: '90%' }}
+            title="90% Red Alert Threshold"
+          />
+        </div>
+        <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-400">
+          <span>0%</span>
+          <span>75% Yellow Caution • 90% Red Alert</span>
+          <span>100%</span>
+        </div>
+      </div>
+
+      {/* 0C. 6-MONTH INCOME VS EXPENSES BAR CHART + CATEGORY DONUT */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="luxury-card p-5 sm:p-6">
+          <div className="mb-4">
+            <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+              Monthly Income vs. Expenses (Last 6 Months)
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Side-by-side comparison of household earnings (green) and spending (red)
+            </p>
+          </div>
+          <IncomeVsExpenseBarChart
+            data={summary.last6MonthsIncomeVsExpense}
+            currency={currency}
+          />
+        </div>
+
+        <div className="luxury-card p-5 sm:p-6">
+          <div className="mb-4">
+            <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+              Expense Distribution by Category ({monthly.month})
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Donut breakdown across Groceries, Utilities, Rent, Medical, Education & more
+            </p>
+          </div>
+          <CategoryPieChart
+            data={monthly.byCategory}
+            currency={currency}
+            totalLabel={monthly.month}
+            totalAmount={monthly.total}
+          />
+        </div>
+      </div>
+
+      {/* 0D. CATEGORY BUDGET LIMITS, UPCOMING BILLS (MARK AS PAID), AND FAMILY SAVINGS GOALS */}
+      <BudgetBillsGoalsPanel
+        currency={currency}
+        activeMonth={monthly.month}
+        categoryBudgets={summary.categoryBudgets}
+        bills={bills}
+        savingsGoals={savingsGoals}
+        onRefresh={onRefreshWithToast}
+      />
+
       {/* 0. GLOBAL FINANCIAL DATE FILTER BAR (0D, 7D, MTD, 30D, QTD, 90D, 6M, YTD, 1Y, ALL, CUSTOM) */}
       <div className="luxury-card p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1146,7 +1381,7 @@ export default function DashboardTab({
             ) : (
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
                 {(showAllRangeItems ? range.items : range.items.slice(0, 15)).map((exp) => {
-                  const meta = CATEGORY_META[exp.category] || CATEGORY_META.Other;
+                  const meta = CATEGORY_META[exp.category] || CATEGORY_META.Miscellaneous;
                   return (
                     <div
                       key={exp.expense_id}
@@ -1355,7 +1590,7 @@ export default function DashboardTab({
               ) : (
                 <div className="divide-y divide-slate-100 dark:divide-slate-800">
                   {daily.items.map((exp) => {
-                    const meta = CATEGORY_META[exp.category] || CATEGORY_META.Other;
+                    const meta = CATEGORY_META[exp.category] || CATEGORY_META.Miscellaneous;
                     const pctOfDay =
                       daily.total > 0 ? ((exp.amount / daily.total) * 100).toFixed(0) : '0';
                     return (

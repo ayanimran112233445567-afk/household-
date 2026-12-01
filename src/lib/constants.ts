@@ -1,29 +1,49 @@
 export const EXPENSE_CATEGORIES = [
-  'Groceries',
-  'Utilities/Bills',
-  'Food & Dining',
+  'Groceries & Rashan',
+  'Utility Bills',
+  'House Rent/Maintenance',
+  'Medical & Health',
+  'Education/School Fees',
   'Transport/Fuel',
-  'Healthcare',
-  'Shopping',
-  'Education',
-  'Other',
+  'Dining Out',
+  'Miscellaneous',
 ] as const;
 
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 
+export const INCOME_CATEGORIES = [
+  'Salary',
+  'Business & Freelance',
+  'Rental Income',
+  'Remittance',
+  'Bonus & Gift',
+  'Other Income',
+] as const;
+
+export type IncomeCategory = (typeof INCOME_CATEGORIES)[number];
+
+export type TransactionCategory = ExpenseCategory | IncomeCategory;
+export type TransactionType = 'expense' | 'income';
+
+export const ALL_CATEGORIES = [
+  ...EXPENSE_CATEGORIES,
+  ...INCOME_CATEGORIES,
+] as const;
+
 export const PAYMENT_METHODS = [
   'Cash',
+  'Bank Transfer',
+  'JazzCash/EasyPaisa',
   'Card',
-  'Bank Transfer/Mobile Wallet',
 ] as const;
 
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export const DEFAULT_CURRENCY = 'PKR';
-export const DEFAULT_MONTHLY_BUDGET = 150000;
+export const DEFAULT_MONTHLY_BUDGET = 220000;
 
 export const CURRENCIES = [
-  { code: 'PKR', symbol: 'Rs ', name: 'Pakistani Rupee (PKR - Rs)' },
+  { code: 'PKR', symbol: 'Rs. ', name: 'Pakistani Rupee (PKR - Rs.)' },
   { code: 'USD', symbol: '$', name: 'US Dollar (USD)' },
   { code: 'EUR', symbol: '€', name: 'Euro (EUR)' },
   { code: 'GBP', symbol: '£', name: 'British Pound (GBP)' },
@@ -36,57 +56,113 @@ export const CURRENCIES = [
 export type CurrencyCode = (typeof CURRENCIES)[number]['code'];
 
 export const CATEGORY_META: Record<
-  ExpenseCategory,
-  { color: string; bg: string; text: string; shortLabel: string }
+  string,
+  { color: string; bg: string; text: string; shortLabel: string; hint?: string }
 > = {
-  Groceries: {
+  'Groceries & Rashan': {
     color: '#0d9488',
     bg: 'bg-teal-50 dark:bg-teal-950/60',
     text: 'text-teal-700 dark:text-teal-300',
     shortLabel: 'Groceries',
+    hint: 'Supermarket, Sabzi, Milk, Atta',
   },
-  'Utilities/Bills': {
+  'Utility Bills': {
     color: '#2563eb',
     bg: 'bg-blue-50 dark:bg-blue-950/60',
     text: 'text-blue-700 dark:text-blue-300',
     shortLabel: 'Utilities',
+    hint: 'Electricity, Gas, Water, Internet',
   },
-  'Food & Dining': {
-    color: '#ea580c',
-    bg: 'bg-orange-50 dark:bg-orange-950/60',
-    text: 'text-orange-700 dark:text-orange-300',
-    shortLabel: 'Food',
+  'House Rent/Maintenance': {
+    color: '#6366f1',
+    bg: 'bg-indigo-50 dark:bg-indigo-950/60',
+    text: 'text-indigo-700 dark:text-indigo-300',
+    shortLabel: 'Rent/Home',
+    hint: 'Monthly Rent, Repairs, Staff',
+  },
+  'Medical & Health': {
+    color: '#e11d48',
+    bg: 'bg-rose-50 dark:bg-rose-950/60',
+    text: 'text-rose-700 dark:text-rose-300',
+    shortLabel: 'Medical',
+    hint: 'Pharmacy, Doctor, Lab Tests',
+  },
+  'Education/School Fees': {
+    color: '#d97706',
+    bg: 'bg-amber-50 dark:bg-amber-950/60',
+    text: 'text-amber-700 dark:text-amber-300',
+    shortLabel: 'Education',
+    hint: 'School, College, Tuition, Books',
   },
   'Transport/Fuel': {
     color: '#7c3aed',
     bg: 'bg-violet-50 dark:bg-violet-950/60',
     text: 'text-violet-700 dark:text-violet-300',
     shortLabel: 'Transport',
+    hint: 'Petrol, Commute, Car Care',
   },
-  Healthcare: {
-    color: '#e11d48',
-    bg: 'bg-rose-50 dark:bg-rose-950/60',
-    text: 'text-rose-700 dark:text-rose-300',
-    shortLabel: 'Health',
+  'Dining Out': {
+    color: '#ea580c',
+    bg: 'bg-orange-50 dark:bg-orange-950/60',
+    text: 'text-orange-700 dark:text-orange-300',
+    shortLabel: 'Dining Out',
+    hint: 'Restaurants, Chai, Takeaway',
   },
-  Shopping: {
-    color: '#db2777',
-    bg: 'bg-pink-50 dark:bg-pink-950/60',
-    text: 'text-pink-700 dark:text-pink-300',
-    shortLabel: 'Shopping',
-  },
-  Education: {
-    color: '#d97706',
-    bg: 'bg-amber-50 dark:bg-amber-950/60',
-    text: 'text-amber-700 dark:text-amber-300',
-    shortLabel: 'Education',
-  },
-  Other: {
+  Miscellaneous: {
     color: '#64748b',
     bg: 'bg-slate-100 dark:bg-slate-800',
     text: 'text-slate-700 dark:text-slate-300',
-    shortLabel: 'Other',
+    shortLabel: 'Misc',
+    hint: 'Shopping, Gifts, Personal',
   },
+  // Income Categories
+  Salary: {
+    color: '#059669',
+    bg: 'bg-emerald-50 dark:bg-emerald-950/60',
+    text: 'text-emerald-700 dark:text-emerald-300',
+    shortLabel: 'Salary',
+  },
+  'Business & Freelance': {
+    color: '#10b981',
+    bg: 'bg-emerald-50 dark:bg-emerald-950/60',
+    text: 'text-emerald-700 dark:text-emerald-300',
+    shortLabel: 'Business',
+  },
+  'Rental Income': {
+    color: '#0d9488',
+    bg: 'bg-teal-50 dark:bg-teal-950/60',
+    text: 'text-teal-700 dark:text-teal-300',
+    shortLabel: 'Rental',
+  },
+  Remittance: {
+    color: '#0284c7',
+    bg: 'bg-sky-50 dark:bg-sky-950/60',
+    text: 'text-sky-700 dark:text-sky-300',
+    shortLabel: 'Remittance',
+  },
+  'Bonus & Gift': {
+    color: '#d49a24',
+    bg: 'bg-amber-50 dark:bg-amber-950/60',
+    text: 'text-amber-700 dark:text-amber-300',
+    shortLabel: 'Bonus',
+  },
+  'Other Income': {
+    color: '#16a34a',
+    bg: 'bg-green-50 dark:bg-green-950/60',
+    text: 'text-green-700 dark:text-green-300',
+    shortLabel: 'Other Income',
+  },
+};
+
+export const DEFAULT_CATEGORY_BUDGETS: Record<ExpenseCategory, number> = {
+  'Groceries & Rashan': 45000,
+  'Utility Bills': 32000,
+  'House Rent/Maintenance': 72000,
+  'Medical & Health': 12000,
+  'Education/School Fees': 28000,
+  'Transport/Fuel': 18000,
+  'Dining Out': 12000,
+  Miscellaneous: 15000,
 };
 
 export const AVATAR_COLORS = [
@@ -112,7 +188,7 @@ export function formatCurrency(amount: number, currency: string = DEFAULT_CURREN
       minimumFractionDigits: hasDecimals ? 2 : 0,
       maximumFractionDigits: 2,
     });
-    return `${safe < 0 ? '-' : ''}Rs ${formatted}`;
+    return `${safe < 0 ? '-' : ''}Rs. ${formatted}`;
   }
   try {
     return new Intl.NumberFormat('en-US', {
@@ -146,7 +222,7 @@ export function getWeekBoundsMondayToSunday(referenceDateStr?: string): {
   const base = referenceDateStr
     ? new Date(`${referenceDateStr}T12:00:00`)
     : new Date();
-  const dayOfWeek = base.getDay(); // 0 = Sun, 1 = Mon, ...
+  const dayOfWeek = base.getDay();
   const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
 
   const monday = new Date(base);
@@ -225,13 +301,13 @@ export const DATE_RANGE_PRESETS: {
   fullName: string;
   explanation: string;
 }[] = [
-  { key: '0D', label: '0D (Today)', fullName: 'Today (0 Days)', explanation: 'Expenses logged today only' },
+  { key: '0D', label: '0D (Today)', fullName: 'Today (0 Days)', explanation: 'Transactions logged today only' },
   { key: '7D', label: '7D', fullName: 'Last 7 Days', explanation: 'Rolling past 7 days including today' },
   { key: 'MTD', label: 'MTD', fullName: 'Month-to-Date', explanation: 'From 1st of this month up to today' },
   { key: '30D', label: '30D', fullName: 'Last 30 Days', explanation: 'Rolling past 30 days up to today' },
   { key: 'QTD', label: 'QTD', fullName: 'Quarter-to-Date', explanation: 'From start of current quarter up to today' },
   { key: '90D', label: '90D', fullName: 'Last 90 Days', explanation: 'Rolling past 90 days (3 months) up to today' },
-  { key: '6M', label: '6M', fullName: 'Last 6 Months', explanation: 'Past 6 months of household spending' },
+  { key: '6M', label: '6M', fullName: 'Last 6 Months', explanation: 'Past 6 months of household finances' },
   { key: 'YTD', label: 'YTD', fullName: 'Year-to-Date', explanation: 'From Jan 1 of this year up to today' },
   { key: '1Y', label: '1Y', fullName: 'Last 1 Year', explanation: 'Rolling full 12 months (365 days) up to today' },
   { key: 'ALL', label: 'ALL', fullName: 'All Time', explanation: 'Entire household archive across all dates' },
@@ -244,7 +320,7 @@ export function computeDateRangeFromPreset(
   const today = referenceToday || getTodayISO();
   const base = new Date(`${today}T12:00:00`);
   const y = base.getFullYear();
-  const m = base.getMonth(); // 0..11
+  const m = base.getMonth();
 
   const fmt = (d: Date) =>
     `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
@@ -267,7 +343,7 @@ export function computeDateRangeFromPreset(
       return { start: fmt(s), end: today };
     }
     case 'QTD': {
-      const qStartMonth = Math.floor(m / 3) * 3 + 1; // 1, 4, 7, 10
+      const qStartMonth = Math.floor(m / 3) * 3 + 1;
       return { start: `${y}-${String(qStartMonth).padStart(2, '0')}-01`, end: today };
     }
     case '90D': {
