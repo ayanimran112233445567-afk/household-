@@ -59,15 +59,15 @@ export default function AuthScreen({
         tab === 'login'
           ? { email, password }
           : {
-              name,
-              email,
-              password,
-              mode: workspaceMode,
-              familyName,
-              monthlyBudget: Number(monthlyBudget),
-              currency,
-              inviteCode,
-            };
+            name,
+            email,
+            password,
+            mode: workspaceMode,
+            familyName,
+            monthlyBudget: Number(monthlyBudget),
+            currency,
+            inviteCode,
+          };
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -253,11 +253,10 @@ export default function AuthScreen({
                 setTab('login');
                 setError('');
               }}
-              className={`py-2 text-sm font-semibold rounded-lg transition ${
-                tab === 'login'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-              }`}
+              className={`py-2 text-sm font-semibold rounded-lg transition ${tab === 'login'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                }`}
             >
               Sign In
             </button>
@@ -267,11 +266,10 @@ export default function AuthScreen({
                 setTab('register');
                 setError('');
               }}
-              className={`py-2 text-sm font-semibold rounded-lg transition ${
-                tab === 'register'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
-              }`}
+              className={`py-2 text-sm font-semibold rounded-lg transition ${tab === 'register'
+                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                }`}
             >
               Create Account
             </button>
@@ -338,11 +336,10 @@ export default function AuthScreen({
                   <button
                     type="button"
                     onClick={() => setWorkspaceMode('create')}
-                    className={`p-2.5 rounded-xl border text-left transition ${
-                      workspaceMode === 'create'
-                        ? 'border-teal-600 bg-teal-50/70 dark:bg-teal-950/60 text-teal-900 dark:text-teal-200'
-                        : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 text-slate-600 dark:text-slate-400'
-                    }`}
+                    className={`p-2.5 rounded-xl border text-left transition ${workspaceMode === 'create'
+                      ? 'border-teal-600 bg-teal-50/70 dark:bg-teal-950/60 text-teal-900 dark:text-teal-200'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 text-slate-600 dark:text-slate-400'
+                      }`}
                   >
                     <div className="text-xs font-bold">Create Family</div>
                     <div className="text-[11px] opacity-75">I am Family Admin</div>
@@ -350,11 +347,10 @@ export default function AuthScreen({
                   <button
                     type="button"
                     onClick={() => setWorkspaceMode('join')}
-                    className={`p-2.5 rounded-xl border text-left transition ${
-                      workspaceMode === 'join'
-                        ? 'border-teal-600 bg-teal-50/70 dark:bg-teal-950/60 text-teal-900 dark:text-teal-200'
-                        : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 text-slate-600 dark:text-slate-400'
-                    }`}
+                    className={`p-2.5 rounded-xl border text-left transition ${workspaceMode === 'join'
+                      ? 'border-teal-600 bg-teal-50/70 dark:bg-teal-950/60 text-teal-900 dark:text-teal-200'
+                      : 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 text-slate-600 dark:text-slate-400'
+                      }`}
                   >
                     <div className="text-xs font-bold">Join Family</div>
                     <div className="text-[11px] opacity-75">I have an invite code</div>
@@ -427,8 +423,8 @@ export default function AuthScreen({
               {loading
                 ? 'Please wait...'
                 : tab === 'login'
-                ? 'Sign In to Household'
-                : 'Create Account & Continue'}
+                  ? 'Sign In to Household'
+                  : 'Create Account & Continue'}
             </button>
           </form>
 
