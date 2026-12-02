@@ -14,7 +14,6 @@ import {
 import { CURRENCIES, DEFAULT_CURRENCY, DEFAULT_MONTHLY_BUDGET } from '@/lib/constants';
 import type { AuthSessionPayload } from '@/lib/types';
 import { ThemeToggle } from './ThemeProvider';
-import FirebaseStatusBanner from './FirebaseStatusBanner';
 
 interface AuthScreenProps {
   initialInviteCode?: string;
@@ -224,7 +223,6 @@ export default function AuthScreen({
         </div>
 
         <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-xl shadow-slate-200/70 dark:shadow-black/40 border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8">
-          <FirebaseStatusBanner />
           {/* Quick Demo Banner */}
           <div className="mb-6 p-3.5 rounded-2xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 flex items-center justify-between gap-3">
             <div className="min-w-0">
