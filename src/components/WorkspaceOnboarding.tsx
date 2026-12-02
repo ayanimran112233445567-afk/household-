@@ -235,18 +235,11 @@ export default function WorkspaceOnboarding({
                 required
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                placeholder="e.g., HOME-DEMO26"
+                placeholder="e.g., HOME-XXXXXX"
                 className="w-full px-3.5 py-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 outline-none text-base font-mono uppercase tracking-wider text-center"
               />
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 text-center">
-                Ask your Family Admin for the workspace code, or try{' '}
-                <button
-                  type="button"
-                  onClick={() => setInviteCode('HOME-DEMO26')}
-                  className="font-mono font-semibold text-teal-700 dark:text-teal-400 underline"
-                >
-                  HOME-DEMO26
-                </button>
+                Ask your Family Admin for the workspace invite code.
               </p>
             </div>
 

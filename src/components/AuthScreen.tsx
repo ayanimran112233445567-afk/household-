@@ -7,8 +7,6 @@ import {
   Users,
   PieChart,
   Zap,
-  ArrowRight,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { CURRENCIES, DEFAULT_CURRENCY, DEFAULT_MONTHLY_BUDGET } from '@/lib/constants';
@@ -86,32 +84,6 @@ export default function AuthScreen({
       });
     } catch {
       setError('Network error. Please try again.');
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleDemoLogin(demoEmail = 'demo@homeledger.app') {
-    setError('');
-    setLoading(true);
-    try {
-      const res = await fetch('/api/auth/google', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ demo: true, demoEmail }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Could not load demo household.');
-        return;
-      }
-      onAuthenticated({
-        user: data.user,
-        family: data.family,
-        members: data.members || [],
-      });
-    } catch {
-      setError('Could not connect to server.');
     } finally {
       setLoading(false);
     }
@@ -223,28 +195,6 @@ export default function AuthScreen({
         </div>
 
         <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-3xl shadow-xl shadow-slate-200/70 dark:shadow-black/40 border border-slate-200/80 dark:border-slate-800 p-6 sm:p-8">
-          {/* Quick Demo Banner */}
-          <div className="mb-6 p-3.5 rounded-2xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-teal-800 dark:text-teal-300 uppercase tracking-wide">
-                <Sparkles className="w-3.5 h-3.5" />
-                Instant Demo Household
-              </div>
-              <p className="text-xs text-teal-700 dark:text-teal-200/80 mt-0.5">
-                PKR family demo (Code: <span className="font-mono font-semibold">HOME-DEMO26</span>)
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => handleDemoLogin('demo@homeledger.app')}
-              className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-600 text-white text-xs font-semibold transition shadow-sm"
-            >
-              Try Demo
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
           {/* Mode Tabs */}
           <div className="grid grid-cols-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl mb-6">
             <button
@@ -407,7 +357,7 @@ export default function AuthScreen({
                       required
                       value={inviteCode}
                       onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                      placeholder="Enter Invite Code (e.g., HOME-DEMO26)"
+                      placeholder="Enter Invite Code (e.g., HOME-XXXXXX)"
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:ring-2 focus:ring-teal-500/20 outline-none text-sm font-mono uppercase"
                     />
                   </div>
@@ -464,44 +414,6 @@ export default function AuthScreen({
             </svg>
             Continue with Google
           </button>
-
-          {tab === 'login' && (
-            <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
-              <div className="font-semibold text-slate-600 dark:text-slate-300">
-                Demo Accounts (password: demo1234):
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => handleDemoLogin('demo@homeledger.app')}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950 hover:text-teal-800 dark:hover:text-teal-300 transition font-semibold"
-                >
-                  Imran (Admin)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDemoLogin('omar@homeledger.app')}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950 hover:text-teal-800 dark:hover:text-teal-300 transition font-semibold"
-                >
-                  Amina (Admin)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDemoLogin('zara@homeledger.app')}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950 hover:text-teal-800 dark:hover:text-teal-300 transition font-semibold"
-                >
-                  Omar (Member)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDemoLogin('daughter@homeledger.app')}
-                  className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950 hover:text-teal-800 dark:hover:text-teal-300 transition font-semibold"
-                >
-                  Zara (Member)
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </div>
 
@@ -510,14 +422,9 @@ export default function AuthScreen({
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6">
             <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-2">
-                <span className="text-base font-bold text-slate-900 dark:text-white">
-                  Google Sign-In
-                </span>
-                <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950 text-teal-700 dark:text-teal-300">
-                  Local Mode
-                </span>
-              </div>
+              <span className="text-base font-bold text-slate-900 dark:text-white">
+                Google Sign-In
+              </span>
               <button
                 type="button"
                 onClick={() => setShowGoogleModal(false)}
@@ -527,34 +434,9 @@ export default function AuthScreen({
               </button>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-              Choose a quick account or enter your Google email to sign in without external OAuth keys.
+              Enter your name and Google email address to sign in to your private household account.
             </p>
-            <div className="space-y-2 mb-4">
-              {[
-                { name: 'Amina Ashraf (Demo Admin)', email: 'demo@homeledger.app' },
-                { name: 'Omar Ashraf (Demo Member)', email: 'omar@homeledger.app' },
-              ].map((acct) => (
-                <button
-                  key={acct.email}
-                  type="button"
-                  onClick={() => handleDemoLogin(acct.email)}
-                  className="w-full flex items-center gap-3 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-teal-500 hover:bg-teal-50/40 dark:hover:bg-teal-950/40 text-left transition"
-                >
-                  <div className="w-8 h-8 rounded-full bg-teal-600 text-white font-bold text-xs flex items-center justify-center">
-                    {acct.name[0]}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                      {acct.name}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {acct.email}
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
-            <form onSubmit={handleGoogleSignIn} className="space-y-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <form onSubmit={handleGoogleSignIn} className="space-y-3">
               <input
                 type="text"
                 required

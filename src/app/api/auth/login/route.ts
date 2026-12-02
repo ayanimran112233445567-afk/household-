@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server';
 import { createSession, getSessionPayload } from '@/lib/auth';
 import {
   FirebasePermissionError,
-  ensureDemoHouseholdSeeded,
   getUserByEmail,
   verifyPassword,
 } from '@/lib/db';
@@ -18,10 +17,6 @@ export async function POST(request: Request) {
         { error: 'Email and password are required.' },
         { status: 400 }
       );
-    }
-
-    if (email.endsWith('@homeledger.app')) {
-      await ensureDemoHouseholdSeeded();
     }
 
     const user = await getUserByEmail(email);

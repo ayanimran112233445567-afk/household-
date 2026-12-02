@@ -318,7 +318,7 @@ export async function checkFirestoreHealth(): Promise<{
     };
   }
   try {
-    await getDocById('app_meta', 'demo_version');
+    await getDocById('app_meta', 'health_check');
     return {
       connected: true,
       permissionDenied: false,

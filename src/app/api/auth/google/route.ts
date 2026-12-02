@@ -5,7 +5,6 @@ import { createSession, getSessionPayload } from '@/lib/auth';
 import {
   FirebasePermissionError,
   createUserRecord,
-  ensureDemoHouseholdSeeded,
   getFamilyByInviteCode,
   getUserByEmail,
   hashPassword,
@@ -14,28 +13,6 @@ import {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-
-    if (body.demo === true) {
-      await ensureDemoHouseholdSeeded();
-      const allowedDemoEmails = ['demo@homeledger.app', 'omar@homeledger.app'];
-      const demoEmail = String(body.demoEmail || 'demo@homeledger.app').trim().toLowerCase();
-      if (!allowedDemoEmails.includes(demoEmail)) {
-        return NextResponse.json(
-          { error: 'Invalid demo account requested.' },
-          { status: 403 }
-        );
-      }
-      const demoUser = await getUserByEmail(demoEmail);
-      if (!demoUser) {
-        return NextResponse.json(
-          { error: 'Demo household account not found in Firebase.' },
-          { status: 404 }
-        );
-      }
-      await createSession(demoUser.user_id);
-      const payload = await getSessionPayload();
-      return NextResponse.json({ authenticated: true, ...payload });
-    }
 
     const email = String(body.email || '').trim().toLowerCase();
     const name = String(body.name || '').trim();
