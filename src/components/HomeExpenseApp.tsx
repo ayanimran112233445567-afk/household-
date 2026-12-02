@@ -481,7 +481,7 @@ export default function HomeExpenseApp({
               <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                 <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  Firebase Cloud Sync
+                  Live Sync
                 </span>
                 <span>•</span>
                 <span>
